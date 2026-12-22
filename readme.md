@@ -10,7 +10,7 @@ An online trick-taking card game for 2 to 6 players.
 In one terminal, start the server on port 8080:
 
 ```bash
-cd server && npm install && npm start
+cd server && npm install && npm run dev
 ```
 
 In another, start the frontend:
@@ -34,6 +34,14 @@ cd my-card-game && CI=true npm test
 ### Deploy
 
 Deploy the **server first**, then the frontend. The server works with older frontends, but this frontend needs the server to keep score.
+
+Settings for the server's web service on Render:
+
+| Setting        | Value         |
+| -------------- | ------------- |
+| Root Directory | `server`      |
+| Build Command  | `npm install` |
+| Start Command  | `npm start`   |
 
 `npm run build` in `my-card-game/` creates the `build/` folder to upload to S3. It connects to the Render server unless you set `REACT_APP_SERVER_URL` when building.
 
