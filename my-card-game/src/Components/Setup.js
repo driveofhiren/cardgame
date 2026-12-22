@@ -1,16 +1,19 @@
 import React, { useState } from 'react'
 import './Card.css'
 import './Default.css'
+import { invitedRoom } from '../connection'
 
-export const Setup = ({ onStartGame }) => {
-	const [isHost, setIsHost] = useState(true)
-	const [roomId, setRoomId] = useState('')
+export const Setup = ({ onStartGame, online, error }) => {
+	const [isHost, setIsHost] = useState(!invitedRoom())
+	const [roomId, setRoomId] = useState(invitedRoom())
 	const [numPlayers, setNumPlayers] = useState(3)
-	const [numRounds, setNumRounds] = useState(1)
 	const [numCards, setNumCards] = useState(4)
 	const [playerNames, setPlayerNames] = useState(['Host', 'P2', 'P3'])
 	const [showRules, setShowRules] = useState(false)
-	const [loading, setLoading] = useState(false)
+	const [submitted, setSubmitted] = useState(false)
+
+	const loading = submitted && !error
+	const maxCards = Math.floor(52 / (numPlayers || 2))
 
 	const handleNumPlayersChange = (e) => {
 		const count = parseInt(e.target.value, 10)
@@ -26,16 +29,17 @@ export const Setup = ({ onStartGame }) => {
 
 	const handleHostSubmit = (e) => {
 		e.preventDefault()
-		setLoading(true)
+		setSubmitted(true)
 		onStartGame({
 			action: 'createRoom',
-			config: { numPlayers, numRounds, playerNames, numCards },
+			config: { playerNames, numCards },
 		})
 	}
 
 	const handleJoinSubmit = (e) => {
 		e.preventDefault()
 		if (roomId.trim()) {
+			setSubmitted(true)
 			onStartGame({
 				action: 'joinRoom',
 				roomId,
@@ -45,9 +49,18 @@ export const Setup = ({ onStartGame }) => {
 
 	return (
 		<div className="setup-container">
+			{error && (
+				<p className="game-error" role="alert">
+					{error}
+				</p>
+			)}
 			{loading ? (
 				<div className="loading">
-					<p>Connecting to server... Please wait.</p>
+					<p>
+						{online
+							? 'Starting...'
+							: 'Connecting to server... This can take up to a minute if nobody has played for a while.'}
+					</p>
 				</div>
 			) : isHost ? (
 				<form className="form-container" onSubmit={handleHostSubmit}>
@@ -68,6 +81,8 @@ export const Setup = ({ onStartGame }) => {
 							type="number"
 							value={numCards}
 							onChange={(e) => setNumCards(e.target.value)}
+							min="1"
+							max={maxCards}
 							required
 						/>
 					</div>
@@ -83,6 +98,7 @@ export const Setup = ({ onStartGame }) => {
 										e.target.value
 									)
 								}
+								maxLength="20"
 								required
 							/>
 						</div>
@@ -100,6 +116,8 @@ export const Setup = ({ onStartGame }) => {
 							type="text"
 							value={roomId}
 							onChange={(e) => setRoomId(e.target.value)}
+							autoCapitalize="none"
+							autoComplete="off"
 							required
 						/>
 					</div>

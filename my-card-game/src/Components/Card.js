@@ -32,8 +32,8 @@ export const Card = ({ id, suit, value }) => {
 	const cardStyle = {
 		background: cardColor,
 		color: fontColor,
-		width: '80px',
-		height: '130px',
+		width: 'var(--card-width)',
+		height: 'var(--card-height)',
 		position: 'relative',
 		borderRadius: '15px',
 		border: '2px solid #000',

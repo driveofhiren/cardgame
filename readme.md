@@ -1,4 +1,41 @@
-Sure! Here are the rules of **Judgement** in simple text:
+# Judgement
+
+An online trick-taking card game for 2 to 6 players.
+
+-   `my-card-game/`: the React frontend, hosted on S3
+-   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `server.js` the connections.
+
+### Run it locally
+
+In one terminal, start the server on port 8080:
+
+```bash
+cd server && npm install && npm start
+```
+
+In another, start the frontend:
+
+```bash
+cd my-card-game && npm install && npm start
+```
+
+It connects to port 8080 on whatever address you opened, so phones on the same Wi-Fi can join at `http://<your computer's IP>:3000`.
+
+### Test
+
+```bash
+cd server && npm test
+```
+
+```bash
+cd my-card-game && CI=true npm test
+```
+
+### Deploy
+
+Deploy the **server first**, then the frontend. The server works with older frontends, but this frontend needs the server to keep score.
+
+`npm run build` in `my-card-game/` creates the `build/` folder to upload to S3. It connects to the Render server unless you set `REACT_APP_SERVER_URL` when building.
 
 ### Judgement Game Rules
 
@@ -39,5 +76,3 @@ Sure! Here are the rules of **Judgement** in simple text:
 **End of Game**:
 
 -   The game continues until each player has only 1 card left. Ties can occur.
-
-Feel free to adjust any part of this as needed!
