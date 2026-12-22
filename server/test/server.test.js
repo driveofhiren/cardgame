@@ -7,6 +7,7 @@ import { WebSocket } from 'ws'
 
 let server
 let url
+let logs = ''
 
 test.before(async () => {
 	server = spawn('node', [fileURLToPath(new URL('../server.js', import.meta.url))], {
@@ -15,6 +16,9 @@ test.before(async () => {
 	})
 	const [line] = await once(server.stdout, 'data')
 	url = `ws://localhost:${String(line).match(/port (\d+)/)[1]}`
+	server.stdout.on('data', (data) => {
+		logs += data
+	})
 })
 test.after(() => server.kill())
 
@@ -80,6 +84,28 @@ test('bad messages do not crash the server', async () => {
 	client.send({ action: 'rejoinRoom' })
 	await client.until((c) => c.error?.action === 'seatLost')
 	closeAll([client, ...(await startRoom(2, 1))])
+})
+
+test('logs who comes and goes, without their names', async () => {
+	const [host, friend] = await startRoom(2, 1)
+	const { roomId } = host.state
+	host.send({ action: 'updatePlayerName', newName: 'Secret' })
+	await friend.until((c) => c.state.players[0].name === 'Secret')
+	friend.send({ action: 'leaveRoom' })
+	await host.until((c) => c.state.players[1].clientId === null)
+	const about = logs.split('\n').filter((line) => line.includes(roomId))
+	assert.deepEqual(
+		about.map((line) => line.replace(/ \(\d+ online, \d+ rooms\)$/, '')),
+		[
+			`Room ${roomId} created for 2 players`,
+			`Room ${roomId}: player 1 joined`,
+			`Room ${roomId}: player 2 joined`,
+			`Room ${roomId}: player 2 left`,
+		]
+	)
+	assert.match(logs, /^Connected \(\d+ online/m)
+	assert.ok(!logs.includes('Secret'))
+	closeAll([host, friend])
 })
 
 test('joining: codes ignore case and spaces, full rooms are refused', async () => {

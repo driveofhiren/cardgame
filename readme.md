@@ -49,6 +49,8 @@ Settings for the server's web service on Render:
 | Build Command  | `npm install` |
 | Start Command  | `npm start`   |
 
+Render's Logs page shows a line whenever someone connects, creates a room, joins or leaves. The server keeps rooms in memory, so a deploy or restart ends the games being played.
+
 On Vercel, set the project's Root Directory to `my-card-game`. The site connects to the Render server unless you set `REACT_APP_SERVER_URL` in the project's environment variables.
 
 ### Rules

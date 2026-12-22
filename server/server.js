@@ -22,6 +22,7 @@ wss.on('connection', (ws) => {
 	const clientId = nextClientId++
 	const client = { ws, roomId: null, playerIndex: null, reactedAt: 0 }
 	clients.set(clientId, client)
+	log('Connected')
 
 	ws.isAlive = true
 	ws.on('pong', () => {
@@ -41,6 +42,7 @@ wss.on('connection', (ws) => {
 	ws.on('close', () => {
 		leaveSeat(clientId)
 		clients.delete(clientId)
+		log('Disconnected')
 	})
 })
 
@@ -54,6 +56,7 @@ function handleMessage(clientId, data) {
 		const isWatched = () => room.players.some((p) => p.clientId !== null)
 		const runner = createRunner(room, () => broadcast(room), isWatched)
 		tables.set(room.roomId, { room, runner, emptyTimer: null })
+		log(`Room ${room.roomId} created for ${room.players.length} players`)
 		return takeSeat(clientId, room, 0)
 	}
 
@@ -137,6 +140,7 @@ function takeSeat(clientId, room, playerIndex, seatToken) {
 	client.roomId = room.roomId
 	client.playerIndex = playerIndex
 	clearTimeout(table.emptyTimer)
+	log(`Room ${room.roomId}: player ${playerIndex + 1} joined`)
 
 	send(client.ws, {
 		action: 'seated',
@@ -151,6 +155,7 @@ function leaveSeat(clientId) {
 	const table = tables.get(client?.roomId)
 	if (!table) return
 	const { room } = table
+	log(`Room ${room.roomId}: player ${client.playerIndex + 1} left`)
 	room.players[client.playerIndex].clientId = null
 	client.roomId = null
 	client.playerIndex = null
@@ -159,10 +164,16 @@ function leaveSeat(clientId) {
 		table.emptyTimer = setTimeout(() => {
 			table.runner.stop()
 			tables.delete(room.roomId)
+			log(`Room ${room.roomId} closed`)
 		}, EMPTY_ROOM_MS)
 	} else {
 		broadcast(room)
 	}
+}
+
+// Shows up in Render's Logs. Leaves out names, which belong to the players.
+function log(event) {
+	console.log(`${event} (${clients.size} online, ${tables.size} rooms)`)
 }
 
 function eachPlayer(room, callback) {
