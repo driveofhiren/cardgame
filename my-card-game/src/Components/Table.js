@@ -4,12 +4,15 @@ import {
 	FaHistory,
 	FaRegLightbulb,
 	FaRegSmile,
+	FaShareAlt,
 	FaTrophy,
 } from 'react-icons/fa'
 import { PlayingCard, Suit, SUIT_NAMES, cardName } from './cards'
 import { Avatar, Dialog } from './ui'
+import Invite from './Invite'
 import { FinalResult, RoundResult } from './Results'
 import Scorecard from './Scorecard'
+import Seats from './Seats'
 import {
 	awayPlayers,
 	bidOrder,
@@ -298,10 +301,33 @@ function useSounds(view) {
 	}, [view])
 }
 
+// "Sam joined" for a few seconds when someone takes a seat
+function useArrival(view) {
+	const last = useRef(view)
+	const [arrival, setArrival] = useState(null)
+	useEffect(() => {
+		const before = last.current.players
+		last.current = view
+		const joined = view.players.filter(
+			(p, i) => i !== view.playerIndex && p.clientId && !before[i].clientId
+		)
+		if (joined.length > 0) {
+			setArrival({ text: `${joined.map((p) => p.name).join(' and ')} joined` })
+		}
+	}, [view])
+	useEffect(() => {
+		if (!arrival) return
+		const timer = setTimeout(() => setArrival(null), 4000)
+		return () => clearTimeout(timer)
+	}, [arrival])
+	return arrival?.text
+}
+
 const Table = ({ game, onMenu, onLeave }) => {
 	const { view, mode, hint, notice, reactions, send } = game
-	const [panel, setPanel] = useState(null) // 'score', 'last' or 'react'
+	const [panel, setPanel] = useState(null) // 'score', 'last', 'react' or 'invite'
 	useSounds(view)
+	const arrival = useArrival(view)
 
 	const { phase, players, playerIndex, round, totalRounds, masterSuit } = view
 	const live = phase === 'bidding' || phase === 'playing'
@@ -311,6 +337,7 @@ const Table = ({ game, onMenu, onLeave }) => {
 	const me = players[playerIndex]
 	const mine = progress(view, playerIndex)
 	const away = awayPlayers(view)
+	const freeSeats = players.filter((p) => !p.clientId).length
 
 	useEffect(() => {
 		document.title = myTurn ? 'Your turn! Judgement' : 'Judgement'
@@ -330,13 +357,23 @@ const Table = ({ game, onMenu, onLeave }) => {
 					>
 						<FaBars />
 					</button>
-					<h1>
-						{phase === 'gameOver'
-							? 'Final result'
-							: phase === 'roundOver'
-							? `Round ${round - 1} of ${totalRounds}`
-							: `Round ${round} of ${totalRounds}`}
-					</h1>
+					<div className="topbar-title">
+						<h1>
+							{phase === 'gameOver'
+								? 'Final result'
+								: phase === 'roundOver'
+								? `Round ${round - 1} of ${totalRounds}`
+								: `Round ${round} of ${totalRounds}`}
+						</h1>
+						{mode === 'online' && (
+							<button
+								className="room-code"
+								onClick={() => setPanel('invite')}
+							>
+								Room <b className="code">{view.roomId}</b> <FaShareAlt />
+							</button>
+						)}
+					</div>
 					{live && (
 						<span className="master">
 							Master <Suit suit={masterSuit} />{' '}
@@ -354,6 +391,11 @@ const Table = ({ game, onMenu, onLeave }) => {
 					)}
 				</header>
 
+				{arrival && (
+					<p className="toast" role="status">
+						{arrival}
+					</p>
+				)}
 				{mode === 'online' && !game.online && (
 					<p className="notice calm" role="status">
 						Connection lost. Reconnecting…
@@ -492,6 +534,17 @@ const Table = ({ game, onMenu, onLeave }) => {
 			{panel === 'score' && (
 				<Dialog title="Scorecard" onClose={() => setPanel(null)}>
 					<Scorecard view={view} />
+				</Dialog>
+			)}
+			{panel === 'invite' && (
+				<Dialog title="Your room" onClose={() => setPanel(null)}>
+					<Invite roomId={view.roomId} />
+					<Seats view={view} />
+					<p>
+						{freeSeats === 0
+							? 'Every seat is taken right now.'
+							: 'Friends can join any time. They take over a seat from a computer or from someone who left.'}
+					</p>
 				</Dialog>
 			)}
 			{panel === 'last' && view.lastTrick && (

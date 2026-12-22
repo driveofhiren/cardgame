@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from './App'
-import { connect, hasSeat, invitedRoom } from './connection'
+import { connect, hasSeat, inviteLink, invitedRoom } from './connection'
 
 jest.mock('./connection')
 
@@ -104,12 +104,43 @@ test('the room fills empty seats with computers when the game starts', () => {
 			players: [player('Me', [], null), seat],
 		})
 	)
-	expect(screen.getByText('AB12')).toBeInTheDocument()
+	expect(screen.getByText('ab12')).toBeInTheDocument()
 	click('Start with 1 computer')
 	expect(server.send.mock.calls).toEqual([
 		[{ action: 'fillWithBots' }],
 		[{ action: 'dealCards' }],
 	])
+})
+
+test('the room code stays on screen for everyone in an online game', () => {
+	render(<App />)
+	inviteLink.mockImplementation((roomId) => `https://game.test/?room=${roomId}`)
+	const players = [player('Host', []), player('Me', [card('♥', '2')])]
+	receive(state({ playerIndex: 1, players }))
+	click('Room ab12')
+	const dialog = screen.getByRole('dialog', { hidden: true })
+	expect(within(dialog).getByText('ab12')).toBeInTheDocument()
+	expect(within(dialog).getByText('Copy link')).toBeInTheDocument()
+	const { href } = within(dialog).getByText('WhatsApp').closest('a')
+	expect(new URL(href).searchParams.get('text')).toBe(
+		'Join my Judgement card game! Room code: AB12\nhttps://game.test/?room=ab12'
+	)
+	expect(within(dialog).getByText('Every seat is taken right now.')).toBeInTheDocument()
+	expect(
+		within(dialog)
+			.getAllByRole('listitem', { hidden: true })
+			.map((li) => li.textContent)
+	).toEqual(['HHostJoined', 'MMeYou'])
+})
+
+test('says when a friend joins a game that has started', () => {
+	render(<App />)
+	const players = [player('Me', []), player('Asha', [])]
+	players[1] = { ...players[1], clientId: null, isBot: true }
+	receive(state({ players }))
+	expect(screen.queryByText(/joined/)).toBeNull()
+	receive(state({ players: [players[0], player('Sam', [])] }))
+	expect(screen.getByText('Sam joined')).toBeInTheDocument()
 })
 
 test('bidding: the blocked target is explained and cannot be chosen', () => {

@@ -73,7 +73,11 @@ function handleMessage(clientId, data) {
 			.sort((a, b) => order(a) - order(b))
 		const seat = room.players.indexOf(free)
 		if (seat === -1) return sendError(client.ws, 'Room is full!')
-		game.renamePlayer(room, seat, data.playerName)
+		const unnamed = game.renamePlayer(room, seat, data.playerName) !== null
+		// Don't let a person play under a computer's name
+		if (unnamed && free.isBot && !free.seatToken) {
+			game.renamePlayer(room, seat, `Player ${seat + 1}`)
+		}
 		return takeSeat(clientId, room, seat)
 	}
 

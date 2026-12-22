@@ -230,6 +230,18 @@ test('hints and reactions', async () => {
 	closeAll([host, friend])
 })
 
+test('a friend without a name does not get the name of a computer', async () => {
+	const host = await hostRoom(3, 1)
+	host.send({ action: 'fillWithBots' })
+	await host.until((c) => c.state.players[2].isBot)
+	const friend = await connect()
+	friend.send({ action: 'joinRoom', roomId: host.state.roomId })
+	await friend.until((c) => c.state)
+	const { players, playerIndex } = friend.state
+	assert.equal(players[playerIndex].name, `Player ${playerIndex + 1}`)
+	closeAll([host, friend])
+})
+
 test('a friend who joins late replaces a computer', async () => {
 	const host = await hostRoom(2, 1)
 	host.send({ action: 'fillWithBots' })
