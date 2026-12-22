@@ -1,6 +1,7 @@
 import React from 'react'
 import Invite from './Invite'
 import Seats from './Seats'
+import { TurnLimit } from './TurnClock'
 
 const Lobby = ({ game, onLeave }) => {
 	const { players, roomId, totalRounds } = game.view
@@ -17,6 +18,8 @@ const Lobby = ({ game, onLeave }) => {
 				<Invite roomId={roomId} />
 
 				<Seats view={game.view} />
+
+				<TurnLimit game={game} />
 
 				<button className="primary" onClick={start}>
 					{empty === 0

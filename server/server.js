@@ -53,6 +53,7 @@ function handleMessage(clientId, data) {
 	if (data.action === 'createRoom') {
 		const { room, error } = game.createRoom(data.config, generateRoomId())
 		if (error) return sendError(client.ws, error)
+		game.limitTurns(room, data.config.turnSeconds)
 		const isWatched = () => room.players.some((p) => p.clientId !== null)
 		const runner = createRunner(room, () => broadcast(room), isWatched)
 		tables.set(room.roomId, { room, runner, emptyTimer: null })
@@ -102,6 +103,10 @@ function handleMessage(clientId, data) {
 
 	if (data.action === 'leaveRoom') return leaveSeat(clientId)
 
+	// Any message shows that the person is there
+	if (game.comeBack(room, playerIndex)) runner.update()
+	if (data.action === 'imBack') return
+
 	if (data.action === 'hint') {
 		const hint = hintFor(room, playerIndex)
 		if (hint) send(client.ws, { action: 'hint', ...hint })
@@ -139,7 +144,7 @@ function takeSeat(clientId, room, playerIndex, seatToken) {
 	}
 
 	seat.clientId = clientId
-	seat.isBot = false
+	game.comeBack(room, playerIndex)
 	seat.seatToken = seatToken || crypto.randomUUID()
 	client.roomId = room.roomId
 	client.playerIndex = playerIndex

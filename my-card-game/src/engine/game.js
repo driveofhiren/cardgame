@@ -10,6 +10,12 @@ const MIN_PLAYERS = 2
 const MAX_PLAYERS = 6
 const MAX_NAME_LENGTH = 20
 
+// Seconds each turn may take in a room with friends
+const TURN_LIMITS = [15, 30, 60]
+const DEFAULT_TURN_LIMIT = 30
+// Turns in a row someone can miss before the computer plays on for them
+const MISSED_TURNS = 2
+
 const BOT_NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Zoya', 'Dev']
 
 const cleanName = (name) => String(name ?? '').trim().slice(0, MAX_NAME_LENGTH)
@@ -35,8 +41,11 @@ function createRoom(config, roomId) {
 			clientId: null, // Set while someone is connected to this seat
 			seatToken: null, // Secret that lets the same person reclaim the seat
 			isBot: false, // The computer plays this seat
+			missed: 0, // Turns in a row that ran out of time
 		})),
 		totalRounds: numCards, // Hands go from numCards down to 1
+		turnSeconds: null, // No limit, until the server sets one
+		turnEndsAt: null, // Set while someone's time is running
 	}
 	startGame(room)
 	return { room }
@@ -44,6 +53,7 @@ function createRoom(config, roomId) {
 
 function startGame(room) {
 	Object.assign(room, {
+		gameId: Math.random().toString(36).slice(2),
 		round: 1,
 		numCards: room.totalRounds,
 		currentPlayerIndex: 0,
@@ -61,6 +71,7 @@ function startGame(room) {
 			fp: 0,
 			target: null,
 			rank: null,
+			helped: false, // The computer made a move for this seat this round
 		})
 	})
 }
@@ -198,10 +209,11 @@ function finishTrick(room) {
 
 function finishRound(room) {
 	const results = room.players.map((player) => {
-		const { target, points: won } = player
+		const { target, points: won, helped } = player
 		const earned = won === target ? target + 10 : 0
 		player.fp += earned
-		return { target, won, earned, total: player.fp }
+		player.helped = false
+		return { target, won, earned, total: player.fp, helped }
 	})
 	room.history.push({ round: room.round, results })
 	const scores = [...new Set(room.players.map((p) => p.fp))].sort(
@@ -252,11 +264,54 @@ function fillWithBots(room) {
 	return null
 }
 
+// A room with friends always has a limit, so only its length can be chosen
+function limitTurns(room, seconds) {
+	room.turnSeconds = TURN_LIMITS.includes(seconds)
+		? seconds
+		: DEFAULT_TURN_LIMIT
+}
+
+function setTurnSeconds(room, seconds) {
+	if (!room.turnSeconds) return 'This game has no time limit.'
+	if (!TURN_LIMITS.includes(seconds)) {
+		return `Choose ${TURN_LIMITS.join(', ')} seconds.`
+	}
+	room.turnSeconds = seconds
+	return null
+}
+
+// Changes whenever a bid or a card is played, or the limit is changed
+const turnId = ({ round, players, turnSeconds }) =>
+	[
+		round,
+		players.filter((p) => p.target !== null).length,
+		players.reduce((sum, p) => sum + p.hand.length, 0),
+		turnSeconds,
+	].join('/')
+
+function missTurn(room, playerIndex) {
+	const player = room.players[playerIndex]
+	player.missed++
+	if (player.clientId === null || player.missed >= MISSED_TURNS) {
+		player.isBot = true
+	}
+}
+
+// The person in this seat is there. Returns whether the computer was covering.
+function comeBack(room, playerIndex) {
+	const player = room.players[playerIndex]
+	const covered = player.isBot
+	player.isBot = false
+	player.missed = 0
+	return covered
+}
+
 // What one player is allowed to see. Other hands are replaced by placeholders,
 // so only the number of cards is visible, and seat tokens are never included.
 function viewFor(room, playerIndex) {
 	return {
 		roomId: room.roomId,
+		gameId: room.gameId,
 		playerIndex,
 		phase: phaseOf(room),
 		round: room.round,
@@ -274,6 +329,11 @@ function viewFor(room, playerIndex) {
 			: null,
 		lastTrick: room.lastTrick,
 		history: room.history,
+		turnSeconds: room.turnSeconds,
+		// Time left instead of a clock time, because clocks differ
+		turnMsLeft: room.turnEndsAt
+			? Math.max(0, room.turnEndsAt - Date.now())
+			: null,
 		// What every round of this game looks like
 		rounds: Array.from({ length: room.totalRounds }, (_, i) => ({
 			cards: room.totalRounds - i,
@@ -283,6 +343,7 @@ function viewFor(room, playerIndex) {
 			name: p.name,
 			clientId: p.clientId,
 			isBot: p.isBot,
+			missed: p.missed,
 			points: p.points,
 			fp: p.fp,
 			target: p.target,
@@ -295,6 +356,7 @@ function viewFor(room, playerIndex) {
 
 export {
 	VALUES,
+	TURN_LIMITS,
 	shuffledDeck,
 	createRoom,
 	dealCards,
@@ -306,5 +368,10 @@ export {
 	playAgain,
 	renamePlayer,
 	fillWithBots,
+	limitTurns,
+	setTurnSeconds,
+	turnId,
+	missTurn,
+	comeBack,
 	viewFor,
 }

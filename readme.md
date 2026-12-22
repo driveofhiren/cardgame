@@ -5,6 +5,8 @@ An online trick-taking card game for 2 to 6 players, also known as Kachuful.
 -   `my-card-game/`: the React frontend, hosted on Vercel. `App.js` picks the screen, `useGame.js` holds the current game, and each screen is in `Components/`. Colours for the four themes are in `themes.css`.
 -   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `bot.js` the computer players, `play.js` runs a game and `server.js` handles connections.
 
+In a room with friends every turn has a time limit, kept by the server. When it runs out the computer plays that turn, and after two in a row it plays on until the person is back. Finished rounds are saved in the browser for the stats screen (`stats.js`).
+
 Games against computers run in the browser with the same rules, so they start at once even while the server is asleep. The website has a copy of `game.js`, `bot.js` and `play.js` in `src/engine/`. After changing them in `server/`, copy them over (a server test fails if you forget):
 
 ```bash

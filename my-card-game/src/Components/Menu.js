@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
+import { TurnLimit } from './TurnClock'
 import { Dialog, ThemePicker } from './ui'
 import { save } from '../settings'
 import { setSoundOn, soundOn } from '../sound'
 
-const Menu = ({ game, theme, onTheme, onRules, onLeave, onClose }) => {
+const Menu = ({ game, theme, onTheme, onRules, onStats, onLeave, onClose }) => {
 	const { view, mode } = game
 	const [name, setName] = useState(view.players[view.playerIndex].name)
 	const [sound, setSound] = useState(soundOn())
@@ -33,6 +34,7 @@ const Menu = ({ game, theme, onTheme, onRules, onLeave, onClose }) => {
 				/>
 				<button className="secondary">Save</button>
 			</form>
+			<TurnLimit game={game} />
 			<h3>Theme</h3>
 			<ThemePicker theme={theme} onChange={onTheme} />
 			<label className="switch">
@@ -47,9 +49,14 @@ const Menu = ({ game, theme, onTheme, onRules, onLeave, onClose }) => {
 				/>
 				Sound
 			</label>
-			<button className="secondary" onClick={onRules}>
-				How to play
-			</button>
+			<div className="actions">
+				<button className="secondary" onClick={onRules}>
+					How to play
+				</button>
+				<button className="secondary" onClick={onStats}>
+					Your stats
+				</button>
+			</div>
 			{leaving ? (
 				<div className="leaving" role="alert">
 					<p>

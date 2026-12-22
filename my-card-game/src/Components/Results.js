@@ -46,7 +46,7 @@ export const RoundResult = ({ view, onNext }) => {
 	)
 }
 
-export const FinalResult = ({ view, onAgain, onLeave }) => {
+export const FinalResult = ({ view, onAgain, onLeave, onStats }) => {
 	const { players, playerIndex, history } = view
 	const winners = players.filter((p) => p.rank === 1)
 	const iWon = players[playerIndex].rank === 1
@@ -92,6 +92,9 @@ export const FinalResult = ({ view, onAgain, onLeave }) => {
 					Back to start
 				</button>
 			</div>
+			<button className="quiet" onClick={onStats}>
+				Your stats
+			</button>
 		</section>
 	)
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { connect, hasSeat, invitedRoom } from './connection'
+import { load } from './settings'
 import { newSolo, openSolo, savedSolo } from './solo'
+import { recordView } from './stats'
 
 const REACTION_MS = 2600
 
@@ -27,6 +29,7 @@ export function useGame() {
 			// Late messages from an online room must not disturb a solo game
 			if (source === 'online' && solo.current) return
 			if (data.players) {
+				recordView(data)
 				setView(data)
 				setMode(source)
 				setEntering(false)
@@ -111,6 +114,7 @@ export function useGame() {
 				action: 'createRoom',
 				config: {
 					numCards: cards,
+					turnSeconds: load('turn-seconds', null),
 					playerNames: Array.from({ length: players }, (_, i) =>
 						i === 0 ? name || 'Host' : `Player ${i + 1}`
 					),

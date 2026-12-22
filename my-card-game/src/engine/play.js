@@ -11,6 +11,8 @@ const TRICK_PAUSE_MS = 1700
 const BOT_DELAY_MS = 900
 // ...and longer before the first card, so everyone can read all the bids
 const BIDS_PAUSE_MS = 2500
+// Extra time before a turn is taken away, for moves still on their way here
+const TURN_GRACE_MS = 1000
 
 const ACTIONS = new Map([
 	['dealCards', (room) => game.dealCards(room)],
@@ -22,6 +24,10 @@ const ACTIONS = new Map([
 	],
 	['playAgain', (room) => game.playAgain(room)],
 	['fillWithBots', (room) => game.fillWithBots(room)],
+	[
+		'setTurnSeconds',
+		(room, _seat, { seconds }) => game.setTurnSeconds(room, seconds),
+	],
 ])
 
 // Returns null if it was applied, a message for the player if it was refused,
@@ -39,10 +45,13 @@ export function hintFor(room, seat) {
 	return null
 }
 
-// onChange runs after every change. Bots pause while isWatched() is false.
+// onChange runs after every change. Bots and the clock pause while isWatched()
+// is false.
 export function createRunner(room, onChange, isWatched = () => true) {
 	let trickTimer = null
 	let botTimer = null
+	let turnTimer = null
+	let timedTurn = null // The turn that turnTimer is for
 
 	const botToMove = () => {
 		const player = room.players[room.currentPlayerIndex]
@@ -57,9 +66,13 @@ export function createRunner(room, onChange, isWatched = () => true) {
 
 	const playBotTurn = () => {
 		// The person may have come back, or everyone left, while the bot waited
-		if (!botToMove() || game.trickComplete(room)) return
+		if (botToMove() && !game.trickComplete(room)) computerMove()
+	}
+
+	const computerMove = () => {
 		const seat = room.currentPlayerIndex
 		const { target, card } = hintFor(room, seat)
+		room.players[seat].helped = true
 		const error = card
 			? game.playCard(room, seat, card)
 			: game.setTarget(room, seat, target)
@@ -67,7 +80,30 @@ export function createRunner(room, onChange, isWatched = () => true) {
 		else update()
 	}
 
+	const timeUp = () => {
+		timedTurn = room.turnEndsAt = null
+		// Nobody is here. The clock starts again when someone comes back
+		if (!isWatched()) return
+		game.missTurn(room, room.currentPlayerIndex)
+		computerMove()
+	}
+
+	// Goes on through other changes, so only a move ends someone's time
+	const updateClock = () => {
+		const player = room.players[room.currentPlayerIndex]
+		const waiting =
+			!player.isBot && player.hand.length > 0 && !game.trickComplete(room)
+		const turn = room.turnSeconds && waiting ? game.turnId(room) : null
+		if (turn === timedTurn) return
+		clearTimeout(turnTimer)
+		timedTurn = turn
+		const time = room.turnSeconds * 1000
+		room.turnEndsAt = turn ? Date.now() + time : null
+		if (turn) turnTimer = setTimeout(timeUp, time + TURN_GRACE_MS)
+	}
+
 	const update = () => {
+		updateClock()
 		onChange()
 		if (game.trickComplete(room)) {
 			trickTimer ??= setTimeout(() => {
@@ -86,7 +122,8 @@ export function createRunner(room, onChange, isWatched = () => true) {
 	const stop = () => {
 		clearTimeout(trickTimer)
 		clearTimeout(botTimer)
-		trickTimer = botTimer = null
+		clearTimeout(turnTimer)
+		trickTimer = botTimer = timedTurn = null
 	}
 
 	return { update, stop }

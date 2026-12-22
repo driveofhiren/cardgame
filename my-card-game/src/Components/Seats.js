@@ -7,7 +7,9 @@ const Seats = ({ view }) => {
 
 	const role = (player, index) => {
 		if (index === playerIndex) return 'You'
-		if (player.isBot) return 'Computer'
+		if (player.isBot) {
+			return player.clientId ? 'Computer plays for them' : 'Computer'
+		}
 		if (player.clientId) return 'Joined'
 		return phase === 'lobby' ? 'Waiting…' : 'Left'
 	}

@@ -84,8 +84,8 @@ test('scores a full game, ranks ties equally and can be replayed', () => {
 	assert.deepEqual(room.players.map((p) => p.rank), [1, 1, 2])
 	assert.equal(room.gameOver, true)
 	assert.equal(room.round, 1)
-	const made = { target: 0, won: 0, earned: 10, total: 10 }
-	const missed = { target: 0, won: 1, earned: 0, total: 0 }
+	const made = { target: 0, won: 0, earned: 10, total: 10, helped: false }
+	const missed = { target: 0, won: 1, earned: 0, total: 0, helped: false }
 	assert.deepEqual(room.history, [
 		{ round: 1, results: [made, made, missed] },
 	])

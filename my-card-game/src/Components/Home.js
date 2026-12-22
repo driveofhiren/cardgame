@@ -15,7 +15,7 @@ const FAN = [
 
 const maxCards = (players) => Math.min(13, Math.floor(52 / players))
 
-const Home = ({ game, theme, onTheme, onRules }) => {
+const Home = ({ game, theme, onTheme, onRules, onStats }) => {
 	const [name, setName] = useState(load('name', ''))
 	const [players, setPlayers] = useState(load('players', 4))
 	const [cards, setCards] = useState(load('cards', 7))
@@ -177,9 +177,14 @@ const Home = ({ game, theme, onTheme, onRules }) => {
 					</>
 				)}
 
-				<button className="quiet" onClick={onRules}>
-					New here? Learn it in a minute
-				</button>
+				<div className="links">
+					<button className="quiet" onClick={onRules}>
+						How to play
+					</button>
+					<button className="quiet" onClick={onStats}>
+						Your stats
+					</button>
+				</div>
 				<ThemePicker theme={theme} onChange={onTheme} />
 				<footer>
 					Made with <span aria-label="love">❤</span> by{' '}

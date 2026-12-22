@@ -301,3 +301,67 @@ test('a broken saved game does not stop the site from opening', () => {
 	).toBeInTheDocument()
 	expect(screen.queryByText(/Continue your game/)).toBeNull()
 })
+
+test('the turn timer counts down, and warns before time is up', () => {
+	jest.useFakeTimers()
+	render(<App />)
+	receive(state({ turnSeconds: 15, turnMsLeft: 15000 }))
+	expect(screen.getByRole('timer')).toHaveTextContent('15')
+	act(() => jest.advanceTimersByTime(11000))
+	expect(screen.getByRole('timer')).toHaveTextContent('4')
+	expect(screen.getByRole('timer')).toHaveClass('hurry')
+	receive(state({ turnSeconds: 15, turnMsLeft: null }))
+	expect(screen.queryByRole('timer')).toBeNull()
+	jest.useRealTimers()
+})
+
+test('says when time ran out, and lets me take my seat back', () => {
+	render(<App />)
+	const me = { ...player('Me', [card('♥', '2')]), missed: 0 }
+	const friend = { ...player('Sam', []), missed: 0 }
+	receive(state({ players: [me, friend] }))
+	receive(state({ players: [me, { ...friend, missed: 1 }] }))
+	expect(screen.getByText(/^Sam ran out of time/)).toBeInTheDocument()
+	receive(state({ players: [{ ...me, missed: 2, isBot: true }, friend] }))
+	expect(screen.getByText(/^Time is up/)).toBeInTheDocument()
+	expect(screen.getByRole('button', { name: '2 of hearts' })).toBeDisabled()
+	click("I'm back")
+	expect(server.send).toHaveBeenCalledWith({ action: 'imBack' })
+})
+
+test('the time for each turn can be changed and is remembered', () => {
+	render(<App />)
+	receive(state({ phase: 'lobby', turnSeconds: 30 }))
+	expect(screen.getByRole('radio', { name: '30 sec' })).toBeChecked()
+	fireEvent.click(screen.getByRole('radio', { name: '1 min' }))
+	expect(server.send).toHaveBeenCalledWith({
+		action: 'setTurnSeconds',
+		seconds: 60,
+	})
+	expect(localStorage['judgement-turn-seconds']).toBe('60')
+})
+
+test('stats: empty at first, then filled by the rounds I play', () => {
+	render(<App />)
+	click('Your stats')
+	expect(screen.getByText(/^Finish a round/)).toBeInTheDocument()
+	fireEvent.click(screen.getByRole('button', { name: 'Close', hidden: true }))
+
+	const results = [
+		{ target: 1, won: 1, earned: 11, total: 11 },
+		{ target: 0, won: 1, earned: 0, total: 0 },
+	]
+	receive(state({ gameId: 'g1' }))
+	receive(
+		state({
+			gameId: 'g1',
+			phase: 'roundOver',
+			round: 2,
+			history: [{ round: 1, results }],
+		})
+	)
+	click('Menu')
+	fireEvent.click(screen.getByRole('button', { name: 'Your stats', hidden: true }))
+	expect(screen.getByText('100%', { selector: 'dd' })).toBeInTheDocument()
+	expect(screen.getByText('1 of 1 round')).toBeInTheDocument()
+})

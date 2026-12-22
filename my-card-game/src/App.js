@@ -10,6 +10,7 @@ import Home from './Components/Home'
 import HowToPlay from './Components/HowToPlay'
 import Lobby from './Components/Lobby'
 import Menu from './Components/Menu'
+import Stats from './Components/Stats'
 import Table from './Components/Table'
 import { initialTheme, save } from './settings'
 import { useGame } from './useGame'
@@ -17,7 +18,7 @@ import { useGame } from './useGame'
 function App() {
 	const game = useGame()
 	const [theme, setTheme] = useState(initialTheme)
-	const [dialog, setDialog] = useState(null) // 'menu' or 'rules'
+	const [dialog, setDialog] = useState(null) // 'menu', 'rules' or 'stats'
 
 	useLayoutEffect(() => {
 		document.documentElement.dataset.look = theme
@@ -36,6 +37,7 @@ function App() {
 		game.leave()
 	}
 	const openRules = () => setDialog('rules')
+	const openStats = () => setDialog('stats')
 
 	return (
 		<>
@@ -45,6 +47,7 @@ function App() {
 					theme={theme}
 					onTheme={changeTheme}
 					onRules={openRules}
+					onStats={openStats}
 				/>
 			) : game.view.phase === 'lobby' ? (
 				<Lobby game={game} onLeave={leave} />
@@ -53,15 +56,18 @@ function App() {
 					game={game}
 					onMenu={() => setDialog('menu')}
 					onLeave={leave}
+					onStats={openStats}
 				/>
 			)}
 			{dialog === 'rules' && <HowToPlay onClose={() => setDialog(null)} />}
+			{dialog === 'stats' && <Stats onClose={() => setDialog(null)} />}
 			{dialog === 'menu' && game.view && (
 				<Menu
 					game={game}
 					theme={theme}
 					onTheme={changeTheme}
 					onRules={openRules}
+					onStats={openStats}
 					onLeave={leave}
 					onClose={() => setDialog(null)}
 				/>

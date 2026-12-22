@@ -108,6 +108,24 @@ test('logs who comes and goes, without their names', async () => {
 	closeAll([host, friend])
 })
 
+test('everyone sees the time left, and anyone can change the limit', async () => {
+	const [host, friend] = await startRoom(2, 1)
+	assert.equal(host.state.turnSeconds, 30)
+	assert.equal(host.state.turnMsLeft, null)
+	friend.send({ action: 'setTurnSeconds', seconds: 60 })
+	await host.until((c) => c.state.turnSeconds === 60)
+	friend.send({ action: 'setTurnSeconds', seconds: 0 })
+	await friend.until((c) => c.error?.action === 'error')
+	host.send({ action: 'dealCards' })
+	await friend.until((c) => c.state.turnMsLeft !== null)
+	assert.ok(friend.state.turnMsLeft > 59000)
+	assert.equal(friend.state.gameId, host.state.gameId)
+	host.send({ action: 'imBack' }) // Harmless when they never left
+	host.send({ action: 'setTarget', target: 0 })
+	await friend.until((c) => c.state.currentPlayerIndex === 1)
+	closeAll([host, friend])
+})
+
 test('joining: codes ignore case and spaces, full rooms are refused', async () => {
 	const clients = await startRoom(2, 1)
 	const { roomId } = clients[0].state

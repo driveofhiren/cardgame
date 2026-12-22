@@ -13,6 +13,7 @@ import Invite from './Invite'
 import { FinalResult, RoundResult } from './Results'
 import Scorecard from './Scorecard'
 import Seats from './Seats'
+import { TurnClock } from './TurnClock'
 import {
 	awayPlayers,
 	bidOrder,
@@ -72,7 +73,7 @@ const Seat = ({ view, index, reaction }) => {
 	)
 }
 
-const Board = ({ view, reactions, className }) => {
+const Board = ({ view, reactions, clock, className }) => {
 	const { board, trickWinner, masterSuit, players, playerIndex } = view
 	const winner = trickWinner === null ? null : place(view, trickWinner)
 	return (
@@ -115,6 +116,7 @@ const Board = ({ view, reactions, className }) => {
 					{reactions[playerIndex].emoji}
 				</span>
 			)}
+			{clock}
 		</div>
 	)
 }
@@ -171,11 +173,14 @@ const BidPanel = ({ view, hint, onHint, onBid }) => {
 				onBid(choice)
 			}}
 		>
-			<p>
-				{numCards === 1
-					? 'There is only 1 trick. Will you win it?'
-					: `How many of the ${numCards} tricks will you win?`}
-			</p>
+			<div className="bid-question">
+				<p>
+					{numCards === 1
+						? 'There is only 1 trick. Will you win it?'
+						: `How many of the ${numCards} tricks will you win?`}
+				</p>
+				<TurnClock view={view} mine />
+			</div>
 			<div className="bids" role="radiogroup" aria-label="Your bid">
 				{Array.from({ length: numCards + 1 }, (_, n) => (
 					<button
@@ -301,40 +306,57 @@ function useSounds(view) {
 	}, [view])
 }
 
-// "Sam joined" for a few seconds when someone takes a seat
-function useArrival(view) {
-	const last = useRef(view)
-	const [arrival, setArrival] = useState(null)
-	useEffect(() => {
-		const before = last.current.players
-		last.current = view
-		const joined = view.players.filter(
-			(p, i) => i !== view.playerIndex && p.clientId && !before[i].clientId
-		)
-		if (joined.length > 0) {
-			setArrival({ text: `${joined.map((p) => p.name).join(' and ')} joined` })
-		}
-	}, [view])
-	useEffect(() => {
-		if (!arrival) return
-		const timer = setTimeout(() => setArrival(null), 4000)
-		return () => clearTimeout(timer)
-	}, [arrival])
-	return arrival?.text
+// Someone took a seat or ran out of time, compared with the last view
+function newsFrom(view, before) {
+	const { players, playerIndex } = view
+	const names = (test) =>
+		players
+			.filter((p, i) => test(p, before.players[i], i))
+			.map((p) => p.name)
+			.join(' and ')
+	const joined = names(
+		(p, old, i) => i !== playerIndex && p.clientId && !old.clientId
+	)
+	if (joined) return `${joined} joined`
+	const slow = players.findIndex((p, i) => p.missed > before.players[i].missed)
+	if (slow === -1) return null
+	return slow === playerIndex
+		? 'Time is up, so the computer played for you'
+		: `${players[slow].name} ran out of time, so the computer played`
 }
 
-const Table = ({ game, onMenu, onLeave }) => {
+// Shows the news for a few seconds
+function useNews(view) {
+	const last = useRef(view)
+	const [news, setNews] = useState(null)
+	useEffect(() => {
+		const text = newsFrom(view, last.current)
+		last.current = view
+		if (text) setNews({ text })
+	}, [view])
+	useEffect(() => {
+		if (!news) return
+		const timer = setTimeout(() => setNews(null), 4000)
+		return () => clearTimeout(timer)
+	}, [news])
+	return news?.text
+}
+
+const Table = ({ game, onMenu, onLeave, onStats }) => {
 	const { view, mode, hint, notice, reactions, send } = game
 	const [panel, setPanel] = useState(null) // 'score', 'last', 'react' or 'invite'
 	useSounds(view)
-	const arrival = useArrival(view)
+	const news = useNews(view)
 
 	const { phase, players, playerIndex, round, totalRounds, masterSuit } = view
 	const live = phase === 'bidding' || phase === 'playing'
-	const myTurn =
-		live && view.trickWinner === null && view.currentPlayerIndex === playerIndex
-	const myBid = myTurn && phase === 'bidding'
 	const me = players[playerIndex]
+	const myTurn =
+		live &&
+		!me.isBot &&
+		view.trickWinner === null &&
+		view.currentPlayerIndex === playerIndex
+	const myBid = myTurn && phase === 'bidding'
 	const mine = progress(view, playerIndex)
 	const away = awayPlayers(view)
 	const freeSeats = players.filter((p) => !p.clientId).length
@@ -391,14 +413,20 @@ const Table = ({ game, onMenu, onLeave }) => {
 					)}
 				</header>
 
-				{arrival && (
+				{news && (
 					<p className="toast" role="status">
-						{arrival}
+						{news}
 					</p>
 				)}
 				{mode === 'online' && !game.online && (
 					<p className="notice calm" role="status">
 						Connection lost. Reconnecting…
+					</p>
+				)}
+				{live && me.isBot && (
+					<p className="notice calm">
+						The computer is playing for you.
+						<button onClick={() => send('imBack')}>I'm back</button>
 					</p>
 				)}
 				{live && away.length > 0 && (
@@ -416,6 +444,7 @@ const Table = ({ game, onMenu, onLeave }) => {
 						<Board
 							view={view}
 							reactions={reactions}
+							clock={!myBid && <TurnClock view={view} mine={myTurn} />}
 							className={
 								// Makes room, because I need to see my cards to bid
 								myBid ? `compact ${view.numCards > 8 ? 'long' : ''}` : ''
@@ -522,6 +551,7 @@ const Table = ({ game, onMenu, onLeave }) => {
 						view={view}
 						onAgain={() => send('playAgain')}
 						onLeave={onLeave}
+						onStats={onStats}
 					/>
 				)}
 			</main>

@@ -7,7 +7,7 @@ const isAway = (player) => !player.clientId && !player.isBot
 export function playable(view, card) {
 	const { phase, players, playerIndex, currentPlayerIndex, firstCard } = view
 	if (phase !== 'playing' || currentPlayerIndex !== playerIndex) return false
-	if (view.trickWinner !== null) return false
+	if (view.trickWinner !== null || players[playerIndex].isBot) return false
 	const { hand } = players[playerIndex]
 	return (
 		!firstCard ||
@@ -25,12 +25,14 @@ export function statusText(view, hint) {
 	const { phase, players, playerIndex, currentPlayerIndex, firstCard } = view
 	const mine = currentPlayerIndex === playerIndex
 	const { name } = players[currentPlayerIndex]
+	const covered = players[playerIndex].isBot
 
 	if (view.trickWinner !== null) {
 		return view.trickWinner === playerIndex
 			? 'You win the trick'
 			: `${players[view.trickWinner].name} wins the trick`
 	}
+	if (mine && covered) return 'The computer is playing for you'
 	if (!mine) {
 		if (isAway(players[currentPlayerIndex])) return `${name} is away`
 		if (phase === 'bidding') return `${name} is bidding`
