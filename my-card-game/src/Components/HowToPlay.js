@@ -66,7 +66,7 @@ const STEPS = [
 	},
 	{
 		title: 'Follow the suit',
-		text: 'The first card decides the suit. If you have that suit, you have to play it. If you have none, play anything. Here a heart was led, so only your hearts can be played.',
+		text: 'The player after the first bidder starts, and the first card decides the suit. If you have that suit, you have to play it. If you have none, play anything. Here a heart was led, so only your hearts can be played.',
 		demo: () => (
 			<Row>
 				<PlayingCard card={card('♥', '9')} />
