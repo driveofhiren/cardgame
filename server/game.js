@@ -1,4 +1,5 @@
-// Judgement rules. Pure game logic with no networking, so it can be unit tested.
+// Judgement rules. Pure game logic with no networking.
+// Shared with the website: edit it in server/, then run `npm run sync` there.
 // Every action returns an error message for the player, or null if it was applied.
 
 const VALUES = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
@@ -8,6 +9,8 @@ const MASTER_SUITS = ['♠', '♦', '♣', '♥']
 const MIN_PLAYERS = 2
 const MAX_PLAYERS = 6
 const MAX_NAME_LENGTH = 20
+
+const BOT_NAMES = ['Asha', 'Ravi', 'Meera', 'Kabir', 'Zoya', 'Dev']
 
 const cleanName = (name) => String(name ?? '').trim().slice(0, MAX_NAME_LENGTH)
 
@@ -48,6 +51,8 @@ function startGame(room) {
 		firstCard: null,
 		masterSuit: null,
 		gameOver: false,
+		lastTrick: null, // { board, winner } of the previous trick
+		history: [], // One entry per finished round, for the scorecard
 	})
 	room.players.forEach((player) => {
 		Object.assign(player, {
@@ -83,6 +88,26 @@ function sortHand(hand) {
 	)
 }
 
+const masterSuitOf = (round) => MASTER_SUITS[(round - 1) % MASTER_SUITS.length]
+
+// lobby -> bidding -> playing -> roundOver -> bidding ... -> gameOver
+function phaseOf(room) {
+	if (room.gameOver) return 'gameOver'
+	if (!room.masterSuit) return room.history.length > 0 ? 'roundOver' : 'lobby'
+	return room.players.some((p) => p.target === null) ? 'bidding' : 'playing'
+}
+
+// The last bidder may not make the targets add up to the number of tricks.
+// Returns that number, or null while it doesn't apply.
+function forbiddenTarget(room) {
+	const { players } = room
+	const cards = players[room.currentPlayerIndex].hand.length
+	const others = players.filter((p) => p.target !== null)
+	if (cards === 0 || others.length !== players.length - 1) return null
+	const left = cards - others.reduce((sum, p) => sum + p.target, 0)
+	return left >= 0 ? left : null
+}
+
 function dealCards(room, deck = shuffledDeck()) {
 	if (room.gameOver) return 'The game is over.'
 	if (!handsEmpty(room) || room.board.length > 0) {
@@ -93,7 +118,8 @@ function dealCards(room, deck = shuffledDeck()) {
 			deck.slice(i * room.numCards, (i + 1) * room.numCards)
 		)
 	})
-	room.masterSuit = MASTER_SUITS[(room.round - 1) % MASTER_SUITS.length]
+	room.masterSuit = masterSuitOf(room.round)
+	room.lastTrick = null
 	return null
 }
 
@@ -106,10 +132,7 @@ function setTarget(room, playerIndex, target) {
 	if (!Number.isInteger(target) || target < 0 || target > cards) {
 		return `Choose a target from 0 to ${cards}.`
 	}
-
-	const others = room.players.filter((p) => p.target !== null)
-	const sum = others.reduce((total, p) => total + p.target, target)
-	if (others.length === room.players.length - 1 && sum === cards) {
+	if (target === forbiddenTarget(room)) {
 		return `You can't choose ${target}: the targets can't add up to ${cards}.`
 	}
 
@@ -163,6 +186,7 @@ function trickWinner(board, masterSuit) {
 function finishTrick(room) {
 	const winner = trickWinner(room.board, room.masterSuit)
 	room.players[winner].points++
+	room.lastTrick = { board: room.board, winner }
 	room.board = []
 	room.firstCard = null
 	room.currentPlayerIndex = winner
@@ -170,9 +194,13 @@ function finishTrick(room) {
 }
 
 function finishRound(room) {
-	room.players.forEach((player) => {
-		if (player.points === player.target) player.fp += player.target + 10
+	const results = room.players.map((player) => {
+		const { target, points: won } = player
+		const earned = won === target ? target + 10 : 0
+		player.fp += earned
+		return { target, won, earned, total: player.fp }
 	})
+	room.history.push({ round: room.round, results })
 	const scores = [...new Set(room.players.map((p) => p.fp))].sort(
 		(a, b) => b - a
 	)
@@ -213,6 +241,10 @@ function fillWithBots(room) {
 	if (empty.length === 0) return 'There are no empty seats.'
 	empty.forEach((player) => {
 		player.isBot = true
+		// Keep the name of a person the computer is only covering for
+		if (player.seatToken) return
+		const taken = room.players.map((p) => p.name)
+		player.name = BOT_NAMES.find((n) => !taken.includes(n)) ?? player.name
 	})
 	return null
 }
@@ -223,6 +255,7 @@ function viewFor(room, playerIndex) {
 	return {
 		roomId: room.roomId,
 		playerIndex,
+		phase: phaseOf(room),
 		round: room.round,
 		totalRounds: room.totalRounds,
 		numCards: room.numCards,
@@ -231,6 +264,17 @@ function viewFor(room, playerIndex) {
 		firstCard: room.firstCard,
 		masterSuit: room.masterSuit,
 		gameOver: room.gameOver,
+		forbiddenTarget: forbiddenTarget(room),
+		trickWinner: trickComplete(room)
+			? trickWinner(room.board, room.masterSuit)
+			: null,
+		lastTrick: room.lastTrick,
+		history: room.history,
+		// What every round of this game looks like
+		rounds: Array.from({ length: room.totalRounds }, (_, i) => ({
+			cards: room.totalRounds - i,
+			masterSuit: masterSuitOf(i + 1),
+		})),
 		players: room.players.map((p, i) => ({
 			name: p.name,
 			clientId: p.clientId,
@@ -245,7 +289,7 @@ function viewFor(room, playerIndex) {
 	}
 }
 
-module.exports = {
+export {
 	VALUES,
 	shuffledDeck,
 	createRoom,

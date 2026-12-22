@@ -1,6 +1,6 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const game = require('../game')
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as game from '../game.js'
 
 const card = (text) => ({ suit: text[0], value: text.slice(1) })
 const deck = (text) => text.split(' ').map(card)
@@ -84,11 +84,18 @@ test('scores a full game, ranks ties equally and can be replayed', () => {
 	assert.deepEqual(room.players.map((p) => p.rank), [1, 1, 2])
 	assert.equal(room.gameOver, true)
 	assert.equal(room.round, 1)
+	const made = { target: 0, won: 0, earned: 10, total: 10 }
+	const missed = { target: 0, won: 1, earned: 0, total: 0 }
+	assert.deepEqual(room.history, [
+		{ round: 1, results: [made, made, missed] },
+	])
+	assert.equal(room.lastTrick.winner, 2)
 	assert.match(game.dealCards(room), /over/)
 
 	assert.equal(game.playAgain(room), null)
 	assert.equal(room.gameOver, false)
 	assert.deepEqual(room.players.map((p) => p.fp), [0, 0, 0])
+	assert.deepEqual(room.history, [])
 })
 
 test('viewFor hides other hands and seat tokens', () => {
@@ -99,4 +106,30 @@ test('viewFor hides other hands and seat tokens', () => {
 	assert.equal(view.players[0].hand.length, 2)
 	assert.deepEqual(view.players[1].hand, [{ hidden: true }, { hidden: true }])
 	assert.ok(!JSON.stringify(view).includes('secret'))
+})
+
+test('viewFor describes the phase, the rounds and the blocked target', () => {
+	const room = newRoom(2, 2)
+	const view = () => game.viewFor(room, 0)
+	assert.equal(view().phase, 'lobby')
+	assert.deepEqual(view().rounds, [
+		{ cards: 2, masterSuit: '♠' },
+		{ cards: 1, masterSuit: '♦' },
+	])
+	game.dealCards(room, deck('♥2 ♠3 ♥A ♣5'))
+	assert.equal(view().phase, 'bidding')
+	assert.equal(view().forbiddenTarget, null)
+	game.setTarget(room, 0, 0)
+	assert.equal(view().forbiddenTarget, 2)
+	game.setTarget(room, 1, 1)
+	assert.equal(view().phase, 'playing')
+	game.playCard(room, 1, card('♥A'))
+	assert.equal(view().trickWinner, null)
+	game.playCard(room, 0, card('♥2'))
+	assert.equal(view().trickWinner, 1)
+	game.finishTrick(room)
+	game.playCard(room, 1, card('♣5'))
+	game.playCard(room, 0, card('♠3'))
+	game.finishTrick(room)
+	assert.equal(view().phase, 'roundOver')
 })

@@ -1,28 +1,26 @@
-const crypto = require('crypto')
-const WebSocket = require('ws')
-const game = require('./game')
-const bot = require('./bot')
+import crypto from 'node:crypto'
+import { WebSocketServer, WebSocket } from 'ws'
+import * as game from './game.js'
+import { applyAction, createRunner, hintFor } from './play.js'
 
 const PORT = process.env.PORT || 8080
-// How long a finished trick stays on the table before it is cleared
-const TRICK_PAUSE_MS = 1200
-// Computer players wait a moment so people can follow the game
-const BOT_DELAY_MS = 900
 // How long an empty room is kept, so players can refresh or reconnect
 const EMPTY_ROOM_MS = 10 * 60 * 1000
 const HEARTBEAT_MS = 30 * 1000
+const REACTION_GAP_MS = 800
+const REACTIONS = ['👏', '😂', '😮', '😭', '🔥', '🤞']
 // Close code telling a client that its seat was opened somewhere else
 const SEAT_TAKEN_OVER = 4001
 
-const rooms = new Map() // roomId -> room
-const clients = new Map() // clientId -> { ws, roomId, playerIndex }
+const tables = new Map() // roomId -> { room, runner, emptyTimer }
+const clients = new Map() // clientId -> { ws, roomId, playerIndex, reactedAt }
 let nextClientId = 1 // The UI treats a falsy clientId as "disconnected"
 
-const wss = new WebSocket.Server({ port: PORT, maxPayload: 16 * 1024 })
+const wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 })
 
 wss.on('connection', (ws) => {
 	const clientId = nextClientId++
-	const client = { ws, roomId: null, playerIndex: null }
+	const client = { ws, roomId: null, playerIndex: null, reactedAt: 0 }
 	clients.set(clientId, client)
 
 	ws.isAlive = true
@@ -53,12 +51,15 @@ function handleMessage(clientId, data) {
 	if (data.action === 'createRoom') {
 		const { room, error } = game.createRoom(data.config, generateRoomId())
 		if (error) return sendError(client.ws, error)
-		rooms.set(room.roomId, room)
+		const isWatched = () => room.players.some((p) => p.clientId !== null)
+		const runner = createRunner(room, () => broadcast(room), isWatched)
+		tables.set(room.roomId, { room, runner, emptyTimer: null })
 		return takeSeat(clientId, room, 0)
 	}
 
 	if (data.action === 'joinRoom') {
-		const room = rooms.get(String(data.roomId).trim().toLowerCase())
+		const roomId = String(data.roomId).trim().toLowerCase()
+		const room = tables.get(roomId)?.room
 		if (!room) return sendError(client.ws, 'Room does not exist!')
 		if (client.roomId === room.roomId) return
 		// Prefer seats nobody has used, then those of people who dropped out,
@@ -69,11 +70,12 @@ function handleMessage(clientId, data) {
 			.sort((a, b) => order(a) - order(b))
 		const seat = room.players.indexOf(free)
 		if (seat === -1) return sendError(client.ws, 'Room is full!')
+		game.renamePlayer(room, seat, data.playerName)
 		return takeSeat(clientId, room, seat)
 	}
 
 	if (data.action === 'rejoinRoom') {
-		const room = rooms.get(data.roomId)
+		const room = tables.get(data.roomId)?.room
 		const seat = data.seatToken
 			? room?.players.findIndex((p) => p.seatToken === data.seatToken)
 			: undefined
@@ -86,70 +88,39 @@ function handleMessage(clientId, data) {
 		return takeSeat(clientId, room, seat, data.seatToken)
 	}
 
-	const room = rooms.get(client.roomId)
-	if (!room) return
+	const table = tables.get(client.roomId)
+	if (!table) return
+	const { room, runner } = table
 	const { playerIndex } = client
 
 	if (data.action === 'leaveRoom') return leaveSeat(clientId)
 
-	let error
-	if (data.action === 'dealCards') error = game.dealCards(room)
-	else if (data.action === 'setTarget')
-		error = game.setTarget(room, playerIndex, data.target)
-	else if (data.action === 'playCard')
-		error = game.playCard(room, playerIndex, data.card)
-	else if (data.action === 'updatePlayerName')
-		error = game.renamePlayer(room, playerIndex, data.newName)
-	else if (data.action === 'playAgain') error = game.playAgain(room)
-	else if (data.action === 'fillWithBots') error = game.fillWithBots(room)
-	else return // Older clients still send scoring messages; the server does it now
-
-	if (error) return sendError(client.ws, error)
-	update(room)
-}
-
-// Tells everyone about a change, then sets up whatever happens by itself next
-function update(room) {
-	broadcast(room)
-	if (game.trickComplete(room)) {
-		room.trickTimer ??= setTimeout(() => {
-			room.trickTimer = null
-			game.finishTrick(room)
-			update(room)
-		}, TRICK_PAUSE_MS)
-	} else if (botToMove(room)) {
-		room.botTimer ??= setTimeout(() => {
-			room.botTimer = null
-			playBotTurn(room)
-		}, BOT_DELAY_MS)
+	if (data.action === 'hint') {
+		const hint = hintFor(room, playerIndex)
+		if (hint) send(client.ws, { action: 'hint', ...hint })
+		return
 	}
-}
 
-// Bots pause while no person is connected, so a game never runs on unwatched
-function botToMove(room) {
-	const player = room.players[room.currentPlayerIndex]
-	return (
-		player.isBot &&
-		player.hand.length > 0 &&
-		room.players.some((p) => p.clientId !== null)
-	)
-}
+	if (data.action === 'react') {
+		const now = Date.now()
+		if (!REACTIONS.includes(data.emoji)) return
+		if (now - client.reactedAt < REACTION_GAP_MS) return
+		client.reactedAt = now
+		const { emoji } = data
+		return eachPlayer(room, (ws) =>
+			send(ws, { action: 'reaction', playerIndex, emoji })
+		)
+	}
 
-function playBotTurn(room) {
-	// The person may have come back, or everyone left, while the bot waited
-	if (!botToMove(room) || game.trickComplete(room)) return
-	const index = room.currentPlayerIndex
-	const view = game.viewFor(room, index)
-	const error =
-		view.players[index].target === null
-			? game.setTarget(room, index, bot.chooseTarget(view))
-			: game.playCard(room, index, bot.chooseCard(view))
-	if (error) console.error(`Bot move refused: ${error}`)
-	else update(room)
+	// Older websites still send scoring messages, which are unknown here
+	const error = applyAction(room, playerIndex, data)
+	if (error) sendError(client.ws, error)
+	else if (error === null) runner.update()
 }
 
 function takeSeat(clientId, room, playerIndex, seatToken) {
 	const client = clients.get(clientId)
+	const table = tables.get(room.roomId)
 	const seat = room.players[playerIndex]
 	leaveSeat(clientId)
 
@@ -165,39 +136,44 @@ function takeSeat(clientId, room, playerIndex, seatToken) {
 	seat.seatToken = seatToken || crypto.randomUUID()
 	client.roomId = room.roomId
 	client.playerIndex = playerIndex
-	clearTimeout(room.emptyTimer)
+	clearTimeout(table.emptyTimer)
 
 	send(client.ws, {
 		action: 'seated',
 		roomId: room.roomId,
 		seatToken: seat.seatToken,
 	})
-	update(room)
+	table.runner.update()
 }
 
 function leaveSeat(clientId) {
 	const client = clients.get(clientId)
-	const room = rooms.get(client?.roomId)
-	if (!room) return
+	const table = tables.get(client?.roomId)
+	if (!table) return
+	const { room } = table
 	room.players[client.playerIndex].clientId = null
 	client.roomId = null
 	client.playerIndex = null
 
 	if (room.players.every((p) => p.clientId === null)) {
-		room.emptyTimer = setTimeout(
-			() => rooms.delete(room.roomId),
-			EMPTY_ROOM_MS
-		)
+		table.emptyTimer = setTimeout(() => {
+			table.runner.stop()
+			tables.delete(room.roomId)
+		}, EMPTY_ROOM_MS)
 	} else {
 		broadcast(room)
 	}
 }
 
-function broadcast(room) {
+function eachPlayer(room, callback) {
 	room.players.forEach((player, index) => {
 		const client = clients.get(player.clientId)
-		if (client) send(client.ws, game.viewFor(room, index))
+		if (client) callback(client.ws, index)
 	})
+}
+
+function broadcast(room) {
+	eachPlayer(room, (ws, index) => send(ws, game.viewFor(room, index)))
 }
 
 function send(ws, message) {
@@ -209,14 +185,15 @@ function sendError(ws, message) {
 }
 
 function generateRoomId() {
-	const characters = 'abcdefghijklmnopqrstuvwxyz0123456789'
+	// Leaves out 0, o, 1, i and l, which are easy to mix up when read aloud
+	const characters = 'abcdefghjkmnpqrstuvwxyz23456789'
 	let roomId
 	do {
 		roomId = Array.from(
 			{ length: 4 },
-			() => characters[Math.floor(Math.random() * characters.length)]
+			() => characters[crypto.randomInt(characters.length)]
 		).join('')
-	} while (rooms.has(roomId))
+	} while (tables.has(roomId))
 	return roomId
 }
 

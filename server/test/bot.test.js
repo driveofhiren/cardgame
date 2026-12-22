@@ -1,7 +1,7 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const game = require('../game')
-const bot = require('../bot')
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as game from '../game.js'
+import * as bot from '../bot.js'
 
 const card = (text) => ({ suit: text[0], value: text.slice(1) })
 const deck = (text) => text.split(' ').map(card)
@@ -110,5 +110,3 @@ test('bots win cheaply when they need a trick and duck when they do not', () => 
 	assert.equal(play(1), '♥10')
 	assert.equal(play(0), '♥3')
 })
-
-module.exports = { playGame, seeded }

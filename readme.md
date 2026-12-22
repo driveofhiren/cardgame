@@ -1,9 +1,15 @@
 # Judgement
 
-An online trick-taking card game for 2 to 6 players.
+An online trick-taking card game for 2 to 6 players, also known as Kachuful.
 
--   `my-card-game/`: the React frontend, hosted on Vercel
--   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `bot.js` the computer players and `server.js` the connections.
+-   `my-card-game/`: the React frontend, hosted on Vercel. `App.js` picks the screen, `useGame.js` holds the current game, and each screen is in `Components/`. Colours for the four themes are in `themes.css`.
+-   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `bot.js` the computer players, `play.js` runs a game and `server.js` handles connections.
+
+Games against computers run in the browser with the same rules, so they start at once even while the server is asleep. The website has a copy of `game.js`, `bot.js` and `play.js` in `src/engine/`. After changing them in `server/`, copy them over (a server test fails if you forget):
+
+```bash
+cd server && npm run sync
+```
 
 ### Run it locally
 
@@ -45,47 +51,20 @@ Settings for the server's web service on Render:
 
 On Vercel, set the project's Root Directory to `my-card-game`. The site connects to the Render server unless you set `REACT_APP_SERVER_URL` in the project's environment variables.
 
-### Judgement Game Rules
+### Rules
 
-**Objective**: Earn points by predicting how many rounds you can win.
+**Goal**: say how many tricks you'll win, then win exactly that many.
 
-**Game Setup**:
+**Rounds**: round 1 starts with as many cards each as there are rounds. Every round after that has one card fewer, down to 1.
 
--   Host a game with desired players
--   Remaining players have to join game through that Room Id.
--   Players are dealt a hand of cards.
--   Each player sets a target for how many rounds they think they can win.
+**Targets**: players take turns setting a target. The last one can't pick the number that makes all targets add up to the number of tricks, so somebody always misses.
 
-**Target Setting**:
+**Playing**:
 
--   Players take turns setting their targets.
--   The total of all targets cannot equal the total number of cards.
--   The last player must avoid making the total equal to the number of cards.
+-   After the targets, the player after the first bidder leads the first trick. After that, the winner of a trick leads the next one.
+-   Everyone plays one card and has to follow the suit that was led if they can.
+-   The master suit goes spades, diamonds, clubs, hearts and round again, one per round. The highest master card wins the trick. Without one, the highest card of the suit that was led wins.
 
-**Computer Players**:
+**Scoring**: hit your target exactly and you get 10 points plus your target. Miss it either way and you get nothing. The highest total after the last round wins, and ties are possible.
 
--   Any player can fill the empty seats with computers, before or during a game.
--   A friend who joins later takes over a computer's seat.
-
-**Playing Cards**:
-
--   Players play one card per round. The first card determines the lead suit.
--   Players must follow the lead suit if they can; otherwise, they can play any card.
--   If there's no lead suit, the first player can choose any card.
-
-**Master Suit**:
-
--   A "Master Suit" is chosen at the start of each round and is stronger than other suits.
-
-**Winning a Round**:
-
--   The player with the highest-ranked card of the lead suit wins the round, unless a Master Suit card is played.
-
-**Scoring**:
-
--   If a player wins the exact number of rounds they predicted, they earn points equal to their target plus a 10-point bonus.
--   Players are ranked by their total points at the end.
-
-**End of Game**:
-
--   The game continues until each player has only 1 card left. Ties can occur.
+**Computer players**: any player can fill empty seats with computers, before or during a game. If someone leaves, a computer can cover for them until they return. A friend who joins later takes over a computer's seat.

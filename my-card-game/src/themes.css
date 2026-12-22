@@ -1,0 +1,148 @@
+/* Each look sets colours only. `data-look` is on <html> and on the previews
+   in the theme picker. Text colours: --on-bg on the page, --ink on panels,
+   --on-table on the table. */
+
+:root,
+[data-look='carrom'] {
+	--bg: #54210f;
+	--on-bg: #fff3dc;
+	--surface: #fffaf0;
+	--ink: #2b130b;
+	--muted: #6b4937;
+	--rule: #e3cfae;
+	--table: #edbf72;
+	--on-table: #2b130b;
+	--frame: #351409;
+	--line: #a3331f;
+	--accent: #b5122b;
+	--on-accent: #ffffff;
+	--good: #17703a;
+	--bad: #b3261e;
+
+	--card: #ffffff;
+	--card-edge: #d8d0c4;
+	--spades: #17141f;
+	--hearts: #cf1230;
+	--diamonds: #1257c9;
+	--clubs: #0b7a43;
+
+	--seat-0: #b5123c;
+	--seat-1: #0b6590;
+	--seat-2: #8a4a06;
+	--seat-3: #6233a8;
+	--seat-4: #17703a;
+	--seat-5: #46525f;
+	--on-seat: #ffffff;
+	color-scheme: light;
+}
+
+[data-look='peacock'] {
+	--bg: #04333a;
+	--on-bg: #e9fbf4;
+	--surface: #0a484d;
+	--ink: #eefcf6;
+	--muted: #a9d8cf;
+	--rule: #1f6a6b;
+	--table: #0d7d78;
+	--on-table: #ffffff;
+	--frame: #021f28;
+	--line: #56d6bd;
+	--accent: #3fe0c0;
+	--on-accent: #04282d;
+	--good: #8bec9b;
+	--bad: #ffb0a3;
+
+	--card: #ffffff;
+	--card-edge: #c9d8d6;
+	--spades: #17141f;
+	--hearts: #cf1230;
+	--diamonds: #1257c9;
+	--clubs: #0b7a43;
+
+	--seat-0: #ff9db4;
+	--seat-1: #7fd0f7;
+	--seat-2: #fdbb6b;
+	--seat-3: #c9b1ff;
+	--seat-4: #8bec9b;
+	--seat-5: #d3dde6;
+	--on-seat: #0c1c22;
+	color-scheme: dark;
+}
+
+[data-look='holi'] {
+	--bg: #c81266;
+	--on-bg: #ffffff;
+	--surface: #ffffff;
+	--ink: #2b0a35;
+	--muted: #6b4a75;
+	--rule: #ecd9ee;
+	--table: #ffcb1f;
+	--on-table: #2b0a35;
+	--frame: #5b1a94;
+	--line: #d3186f;
+	--accent: #5b1a94;
+	--on-accent: #ffffff;
+	--good: #0d7340;
+	--bad: #c0182f;
+
+	--card: #ffffff;
+	--card-edge: #e0cfe2;
+	--spades: #17141f;
+	--hearts: #cf1230;
+	--diamonds: #1257c9;
+	--clubs: #0b7a43;
+
+	--seat-0: #b5123c;
+	--seat-1: #0b6590;
+	--seat-2: #8a4a06;
+	--seat-3: #6233a8;
+	--seat-4: #17703a;
+	--seat-5: #46525f;
+	--on-seat: #ffffff;
+	color-scheme: light;
+}
+
+[data-look='blackout'] {
+	--bg: #000000;
+	--on-bg: #ffffff;
+	--surface: #161616;
+	--ink: #ffffff;
+	--muted: #bdbdbd;
+	--rule: #3a3a3a;
+	--table: #0c0c0c;
+	--on-table: #ffffff;
+	--frame: #2e2e2e;
+	--line: #4a4a4a;
+	--accent: #ffffff;
+	--on-accent: #000000;
+	--good: #5fe08a;
+	--bad: #ff8a80;
+
+	--card: #242424;
+	--card-edge: #5a5a5a;
+	--spades: #ffffff;
+	--hearts: #ff6b74;
+	--diamonds: #6db3ff;
+	--clubs: #4fdd8c;
+
+	--seat-0: #ff9db4;
+	--seat-1: #7fd0f7;
+	--seat-2: #fdbb6b;
+	--seat-3: #c9b1ff;
+	--seat-4: #8bec9b;
+	--seat-5: #d3dde6;
+	--on-seat: #0c1c22;
+	color-scheme: dark;
+}
+
+.spades { --suit: var(--spades); }
+.hearts { --suit: var(--hearts); }
+.diamonds { --suit: var(--diamonds); }
+.clubs { --suit: var(--clubs); }
+
+.seat-0 { --seat: var(--seat-0); }
+.seat-1 { --seat: var(--seat-1); }
+.seat-2 { --seat: var(--seat-2); }
+.seat-3 { --seat: var(--seat-3); }
+.seat-4 { --seat: var(--seat-4); }
+.seat-5 { --seat: var(--seat-5); }

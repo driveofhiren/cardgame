@@ -1,7 +1,8 @@
-// Computer players. Each function gets the same view a person in that seat
+// Computer players, also used for hints. Each function gets the same view a person in that seat
 // gets from game.viewFor, so a bot can never look at anyone else's cards.
+// Shared with the website: edit it in server/, then run `npm run sync` there.
 
-const { VALUES, shuffledDeck, trickWinner } = require('./game')
+import { VALUES, shuffledDeck, trickWinner } from './game.js'
 
 const rank = (card) => VALUES.indexOf(card.value)
 
@@ -56,15 +57,8 @@ function chooseTarget(view) {
 		(equalShare * strength(hand, view)) /
 		typicalStrength(players.length, hand.length)
 
-	// The last bidder may not make the targets add up to the number of cards
-	const others = players.filter((p) => p.target !== null)
-	const isLast = others.length === players.length - 1
-	const forbidden = isLast
-		? hand.length - others.reduce((sum, p) => sum + p.target, 0)
-		: null
-
 	return Array.from({ length: hand.length + 1 }, (_, target) => target)
-		.filter((target) => target !== forbidden)
+		.filter((target) => target !== view.forbiddenTarget)
 		.reduce((best, target) =>
 			Math.abs(target - expected) < Math.abs(best - expected)
 				? target
@@ -105,4 +99,4 @@ function chooseCard(view) {
 	return playsLast ? strongest : weakest
 }
 
-module.exports = { chooseTarget, chooseCard }
+export { chooseTarget, chooseCard }

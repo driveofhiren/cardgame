@@ -1,18 +1,19 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const path = require('node:path')
-const { spawn } = require('node:child_process')
-const WebSocket = require('ws')
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
+import { WebSocket } from 'ws'
 
 let server
 let url
 
 test.before(async () => {
-	server = spawn('node', [path.join(__dirname, '../server.js')], {
+	server = spawn('node', [fileURLToPath(new URL('../server.js', import.meta.url))], {
 		env: { ...process.env, PORT: '0' },
 		stdio: ['ignore', 'pipe', 'ignore'],
 	})
-	const [line] = await require('node:events').once(server.stdout, 'data')
+	const [line] = await once(server.stdout, 'data')
 	url = `ws://localhost:${String(line).match(/port (\d+)/)[1]}`
 })
 test.after(() => server.kill())
@@ -46,7 +47,7 @@ async function connect() {
 			waiting.add(check)
 			check()
 		})
-	await require('node:events').once(ws, 'open')
+	await once(ws, 'open')
 	return client
 }
 
@@ -107,7 +108,7 @@ test('a dropped player gets the same seat and hand back', async () => {
 
 	// The same seat opened twice: the newest wins and the old one is told why
 	const again = await connect()
-	const closed = require('node:events').once(back.ws, 'close')
+	const closed = once(back.ws, 'close')
 	again.send({ ...seat, action: 'rejoinRoom' })
 	assert.equal((await closed)[0], 4001)
 	assert.ok(again.state === null || again.state.playerIndex === 1)
@@ -177,14 +178,39 @@ test('one person can play a whole game against computers', async () => {
 	closeAll([host])
 })
 
+test('hints and reactions', async () => {
+	const [host, friend] = await startRoom(2, 3)
+	host.send({ action: 'dealCards' })
+	await host.until((c) => c.state.phase === 'bidding')
+	friend.send({ action: 'hint' }) // Not their turn, so no answer
+	host.send({ action: 'hint' })
+	await host.until((c) => c.error?.action === 'hint')
+	assert.ok(host.error.target >= 0 && host.error.target <= 3)
+	assert.equal(friend.error, null)
+
+	friend.send({ action: 'react', emoji: 'anything else' })
+	friend.send({ action: 'react', emoji: '🔥' })
+	friend.send({ action: 'react', emoji: '👏' }) // Too soon after the first
+	await host.until((c) => c.error.action === 'reaction')
+	host.send({ action: 'setTarget', target: 0 })
+	await host.until((c) => c.state.players[0].target === 0)
+	const reactions = host.messages.filter((m) => m.action === 'reaction')
+	assert.deepEqual(reactions, [
+		{ action: 'reaction', playerIndex: 1, emoji: '🔥' },
+	])
+	closeAll([host, friend])
+})
+
 test('a friend who joins late replaces a computer', async () => {
 	const host = await hostRoom(2, 1)
 	host.send({ action: 'fillWithBots' })
 	await host.until((c) => c.state.players[1].isBot)
 	const friend = await connect()
-	friend.send({ action: 'joinRoom', roomId: host.state.roomId })
+	const { roomId } = host.state
+	friend.send({ action: 'joinRoom', roomId, playerName: ' Sam ' })
 	await friend.until((c) => c.state)
 	assert.equal(friend.state.playerIndex, 1)
+	assert.equal(friend.state.players[1].name, 'Sam')
 	assert.equal(friend.state.players[1].isBot, false)
 	const third = await connect()
 	third.send({ action: 'joinRoom', roomId: host.state.roomId })

@@ -13,6 +13,8 @@ const SEAT_TAKEN_OVER = 4001 // Sent by the server when the seat opens elsewhere
 const loadSeat = () => JSON.parse(sessionStorage.getItem(SEAT_KEY))
 const clearSeat = () => sessionStorage.removeItem(SEAT_KEY)
 
+export const hasSeat = () => loadSeat() !== null
+
 // The room code from an invite link such as /?room=ab12
 export const invitedRoom = () =>
 	new URLSearchParams(window.location.search).get('room') || ''
@@ -78,7 +80,12 @@ export function connect(onMessage, onOnline) {
 		},
 		leave() {
 			clearSeat()
-			this.send({ action: 'leaveRoom' })
+			// A room may be on its way, and closing the connection gives it up too
+			if (pending && socket.readyState === WebSocket.OPEN) socket.close()
+			else this.send({ action: 'leaveRoom' })
+			pending = null
+			// Otherwise a refresh would go back to the invite for this room
+			window.history.replaceState(null, '', window.location.pathname)
 		},
 		close() {
 			clearTimeout(retryTimer)
