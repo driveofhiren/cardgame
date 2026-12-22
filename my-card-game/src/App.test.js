@@ -74,6 +74,25 @@ test('only lets you play cards that follow suit, on your turn', () => {
 	expect(screen.getByRole('status')).toHaveTextContent('Friend is playing')
 })
 
+test('computers can fill empty seats', () => {
+	render(<App />)
+	const fill = 'Fill empty seats with computers'
+	const seat = { ...player('P2', [], null), clientId: null }
+	const players = [player('Me', [], null), seat]
+	receive(state({ masterSuit: null, players }))
+	expect(screen.getByRole('status')).toHaveTextContent(
+		'Waiting for 1 more player to join'
+	)
+	fireEvent.click(screen.getByText(fill))
+	expect(server.send).toHaveBeenCalledWith({ action: 'fillWithBots' })
+
+	const withBot = [players[0], { ...seat, isBot: true }]
+	receive(state({ masterSuit: null, players: withBot }))
+	expect(screen.queryByText(fill)).toBeNull()
+	expect(screen.getByTitle('Computer player')).toBeInTheDocument()
+	expect(screen.getByRole('status')).toHaveTextContent('Ready to deal')
+})
+
 test('offers another game in the same room when the game is over', () => {
 	render(<App />)
 	const players = [player('Me', []), player('Friend', [])]

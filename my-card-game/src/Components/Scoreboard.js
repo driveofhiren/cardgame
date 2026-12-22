@@ -1,5 +1,5 @@
 import React from 'react'
-import { FaTimes, FaCheck } from 'react-icons/fa'
+import { FaTimes, FaCheck, FaRobot } from 'react-icons/fa'
 
 const Scoreboard = ({ gameState }) => {
 	const playerCount = gameState.players.length
@@ -29,7 +29,12 @@ const Scoreboard = ({ gameState }) => {
 								</h4>
 								<span className="rank">{player.rank}</span>
 							</div>
-							{player.clientId ? (
+							{player.isBot ? (
+								<FaRobot
+									className="status-icon"
+									title="Computer player"
+								/>
+							) : player.clientId ? (
 								<FaCheck
 									className="status-icon connected"
 									title="Connected"

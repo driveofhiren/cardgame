@@ -62,7 +62,8 @@ export const Deck = () => {
 	const trickComplete = gameState.board.length === players.length
 	const cardsDealt = gameState.masterSuit !== null
 	const bidding = players.some((p) => p.target === null)
-	const emptySeats = players.filter((p) => !p.clientId).length
+	const isEmpty = (player) => !player.clientId && !player.isBot
+	const emptySeats = players.filter(isEmpty).length
 
 	const statusText = () => {
 		if (!online) return 'Connection lost. Reconnecting…'
@@ -75,6 +76,9 @@ export const Deck = () => {
 				: `Ready to deal round ${gameState.round}`
 		}
 		if (trickComplete) return null
+		if (isEmpty(currentPlayer)) {
+			return `Waiting for ${currentPlayer.name} to come back`
+		}
 		if (bidding) {
 			return isMyTurn
 				? 'Your turn: set your target'
@@ -242,7 +246,19 @@ export const Deck = () => {
 				<div className="other-things-column">
 					<div className="room-info">
 						<h3>Room ID: {roomId}</h3>
-						{emptySeats > 0 && <InviteButton roomId={roomId} />}
+						{emptySeats > 0 && !gameState.gameOver && (
+							<div className="empty-seat-actions">
+								<InviteButton roomId={roomId} />
+								<button
+									className="btn btn-outline-light btn-sm"
+									onClick={() =>
+										sendMessage({ action: 'fillWithBots' })
+									}
+								>
+									Fill empty seats with computers
+								</button>
+							</div>
+						)}
 					</div>
 
 					{gameState.masterSuit && (

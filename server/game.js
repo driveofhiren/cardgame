@@ -31,6 +31,7 @@ function createRoom(config, roomId) {
 			name: cleanName(name) || `P${i + 1}`,
 			clientId: null, // Set while someone is connected to this seat
 			seatToken: null, // Secret that lets the same person reclaim the seat
+			isBot: false, // The computer plays this seat
 		})),
 		totalRounds: numCards, // Hands go from numCards down to 1
 	}
@@ -206,6 +207,16 @@ function renamePlayer(room, playerIndex, name) {
 	return null
 }
 
+// The computer takes every seat that nobody is connected to
+function fillWithBots(room) {
+	const empty = room.players.filter((p) => p.clientId === null && !p.isBot)
+	if (empty.length === 0) return 'There are no empty seats.'
+	empty.forEach((player) => {
+		player.isBot = true
+	})
+	return null
+}
+
 // What one player is allowed to see. Other hands are replaced by placeholders,
 // so only the number of cards is visible, and seat tokens are never included.
 function viewFor(room, playerIndex) {
@@ -223,6 +234,7 @@ function viewFor(room, playerIndex) {
 		players: room.players.map((p, i) => ({
 			name: p.name,
 			clientId: p.clientId,
+			isBot: p.isBot,
 			points: p.points,
 			fp: p.fp,
 			target: p.target,
@@ -234,6 +246,8 @@ function viewFor(room, playerIndex) {
 }
 
 module.exports = {
+	VALUES,
+	shuffledDeck,
 	createRoom,
 	dealCards,
 	setTarget,
@@ -243,5 +257,6 @@ module.exports = {
 	finishTrick,
 	playAgain,
 	renamePlayer,
+	fillWithBots,
 	viewFor,
 }

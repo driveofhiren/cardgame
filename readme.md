@@ -2,8 +2,8 @@
 
 An online trick-taking card game for 2 to 6 players.
 
--   `my-card-game/`: the React frontend, hosted on S3
--   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `server.js` the connections.
+-   `my-card-game/`: the React frontend, hosted on Vercel
+-   `server/`: the WebSocket game server, hosted on Render. `game.js` holds the rules, `bot.js` the computer players and `server.js` the connections.
 
 ### Run it locally
 
@@ -43,7 +43,7 @@ Settings for the server's web service on Render:
 | Build Command  | `npm install` |
 | Start Command  | `npm start`   |
 
-`npm run build` in `my-card-game/` creates the `build/` folder to upload to S3. It connects to the Render server unless you set `REACT_APP_SERVER_URL` when building.
+On Vercel, set the project's Root Directory to `my-card-game`. The site connects to the Render server unless you set `REACT_APP_SERVER_URL` in the project's environment variables.
 
 ### Judgement Game Rules
 
@@ -61,6 +61,11 @@ Settings for the server's web service on Render:
 -   Players take turns setting their targets.
 -   The total of all targets cannot equal the total number of cards.
 -   The last player must avoid making the total equal to the number of cards.
+
+**Computer Players**:
+
+-   Any player can fill the empty seats with computers, before or during a game.
+-   A friend who joins later takes over a computer's seat.
 
 **Playing Cards**:
 

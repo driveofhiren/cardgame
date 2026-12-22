@@ -1,10 +1,13 @@
 const crypto = require('crypto')
 const WebSocket = require('ws')
 const game = require('./game')
+const bot = require('./bot')
 
 const PORT = process.env.PORT || 8080
 // How long a finished trick stays on the table before it is cleared
 const TRICK_PAUSE_MS = 1200
+// Computer players wait a moment so people can follow the game
+const BOT_DELAY_MS = 900
 // How long an empty room is kept, so players can refresh or reconnect
 const EMPTY_ROOM_MS = 10 * 60 * 1000
 const HEARTBEAT_MS = 30 * 1000
@@ -58,11 +61,13 @@ function handleMessage(clientId, data) {
 		const room = rooms.get(String(data.roomId).trim().toLowerCase())
 		if (!room) return sendError(client.ws, 'Room does not exist!')
 		if (client.roomId === room.roomId) return
-		// Prefer seats nobody has used over those of people who dropped out
-		const free = room.players.filter((p) => p.clientId === null)
-		const seat = room.players.indexOf(
-			free.find((p) => p.seatToken === null) ?? free[0]
-		)
+		// Prefer seats nobody has used, then those of people who dropped out,
+		// then replace a computer player
+		const order = (p) => (p.isBot ? 2 : 0) + (p.seatToken ? 1 : 0)
+		const [free] = room.players
+			.filter((p) => p.clientId === null)
+			.sort((a, b) => order(a) - order(b))
+		const seat = room.players.indexOf(free)
 		if (seat === -1) return sendError(client.ws, 'Room is full!')
 		return takeSeat(clientId, room, seat)
 	}
@@ -96,17 +101,51 @@ function handleMessage(clientId, data) {
 	else if (data.action === 'updatePlayerName')
 		error = game.renamePlayer(room, playerIndex, data.newName)
 	else if (data.action === 'playAgain') error = game.playAgain(room)
+	else if (data.action === 'fillWithBots') error = game.fillWithBots(room)
 	else return // Older clients still send scoring messages; the server does it now
 
 	if (error) return sendError(client.ws, error)
-	broadcast(room)
+	update(room)
+}
 
-	if (data.action === 'playCard' && game.trickComplete(room)) {
-		setTimeout(() => {
+// Tells everyone about a change, then sets up whatever happens by itself next
+function update(room) {
+	broadcast(room)
+	if (game.trickComplete(room)) {
+		room.trickTimer ??= setTimeout(() => {
+			room.trickTimer = null
 			game.finishTrick(room)
-			broadcast(room)
+			update(room)
 		}, TRICK_PAUSE_MS)
+	} else if (botToMove(room)) {
+		room.botTimer ??= setTimeout(() => {
+			room.botTimer = null
+			playBotTurn(room)
+		}, BOT_DELAY_MS)
 	}
+}
+
+// Bots pause while no person is connected, so a game never runs on unwatched
+function botToMove(room) {
+	const player = room.players[room.currentPlayerIndex]
+	return (
+		player.isBot &&
+		player.hand.length > 0 &&
+		room.players.some((p) => p.clientId !== null)
+	)
+}
+
+function playBotTurn(room) {
+	// The person may have come back, or everyone left, while the bot waited
+	if (!botToMove(room) || game.trickComplete(room)) return
+	const index = room.currentPlayerIndex
+	const view = game.viewFor(room, index)
+	const error =
+		view.players[index].target === null
+			? game.setTarget(room, index, bot.chooseTarget(view))
+			: game.playCard(room, index, bot.chooseCard(view))
+	if (error) console.error(`Bot move refused: ${error}`)
+	else update(room)
 }
 
 function takeSeat(clientId, room, playerIndex, seatToken) {
@@ -122,6 +161,7 @@ function takeSeat(clientId, room, playerIndex, seatToken) {
 	}
 
 	seat.clientId = clientId
+	seat.isBot = false
 	seat.seatToken = seatToken || crypto.randomUUID()
 	client.roomId = room.roomId
 	client.playerIndex = playerIndex
@@ -132,7 +172,7 @@ function takeSeat(clientId, room, playerIndex, seatToken) {
 		roomId: room.roomId,
 		seatToken: seat.seatToken,
 	})
-	broadcast(room)
+	update(room)
 }
 
 function leaveSeat(clientId) {

@@ -135,30 +135,87 @@ test('new players do not take the seat of someone who just dropped', async () =>
 	closeAll([host, c])
 })
 
+// Plays any legal move for a person whenever it is their turn
+function autoPlay(client) {
+	const act = () => {
+		const s = client.state
+		const me = s.players[s.playerIndex]
+		if (s.gameOver || s.board.length === s.players.length) return
+		if (!s.masterSuit) return client.send({ action: 'dealCards' })
+		if (s.currentPlayerIndex !== s.playerIndex) return
+		if (me.target === null) {
+			// One of these is always allowed
+			client.send({ action: 'setTarget', target: 0 })
+			client.send({ action: 'setTarget', target: 1 })
+		} else {
+			me.hand.forEach(({ suit, value }) =>
+				client.send({ action: 'playCard', card: { suit, value } })
+			)
+		}
+	}
+	client.ws.on('message', act)
+	act()
+}
+
+async function hostRoom(count, numCards) {
+	const host = await connect()
+	const playerNames = Array.from({ length: count }, (_, i) => `P${i + 1}`)
+	host.send({ action: 'createRoom', config: { playerNames, numCards } })
+	return host.until((c) => c.state)
+}
+
+test('one person can play a whole game against computers', async () => {
+	const host = await hostRoom(3, 2)
+	host.send({ action: 'fillWithBots' })
+	await host.until((c) => c.state.players.every((p) => p.isBot || p.clientId))
+	autoPlay(host)
+	await host.until((c) => c.state.gameOver)
+	const { players } = host.state
+	assert.equal(players.reduce((sum, p) => sum + p.points, 0), 1)
+	host.send({ action: 'fillWithBots' })
+	await host.until((c) => c.error?.message === 'There are no empty seats.')
+	closeAll([host])
+})
+
+test('a friend who joins late replaces a computer', async () => {
+	const host = await hostRoom(2, 1)
+	host.send({ action: 'fillWithBots' })
+	await host.until((c) => c.state.players[1].isBot)
+	const friend = await connect()
+	friend.send({ action: 'joinRoom', roomId: host.state.roomId })
+	await friend.until((c) => c.state)
+	assert.equal(friend.state.playerIndex, 1)
+	assert.equal(friend.state.players[1].isBot, false)
+	const third = await connect()
+	third.send({ action: 'joinRoom', roomId: host.state.roomId })
+	await third.until((c) => c.error?.message === 'Room is full!')
+	closeAll([host, friend, third])
+})
+
+test('a computer covers for a dropped player until they return', async () => {
+	const [host, friend] = await startRoom(2, 3)
+	const { seat } = friend
+	friend.ws.terminate()
+	await host.until((c) => c.state.players[1].clientId === null)
+	host.send({ action: 'fillWithBots' })
+	host.send({ action: 'dealCards' })
+	host.send({ action: 'setTarget', target: 0 })
+	await host.until((c) => c.state.players[1].target !== null)
+
+	const back = await connect()
+	back.send({ ...seat, action: 'rejoinRoom' })
+	await back.until((c) => c.state)
+	assert.equal(back.state.playerIndex, 1)
+	assert.equal(back.state.players[1].isBot, false)
+	assert.ok(back.state.players[1].hand[0].suit)
+	closeAll([host, back])
+})
+
 // Everyone plays random legal and illegal moves until the game ends
 for (const count of [2, 6]) {
 	test(`a full ${count}-player game finishes with valid scores`, async () => {
 		const clients = await startRoom(count, 2)
-		const act = (client) => {
-			const s = client.state
-			const me = s.players[s.playerIndex]
-			if (s.gameOver || s.board.length === count) return
-			if (!s.masterSuit) return client.send({ action: 'dealCards' })
-			if (s.currentPlayerIndex !== s.playerIndex) return
-			if (me.target === null) {
-				// One of these is always allowed
-				client.send({ action: 'setTarget', target: 0 })
-				client.send({ action: 'setTarget', target: 1 })
-			} else {
-				me.hand.forEach(({ suit, value }) =>
-					client.send({ action: 'playCard', card: { suit, value } })
-				)
-			}
-		}
-		clients.forEach((client) => {
-			client.ws.on('message', () => act(client))
-			act(client)
-		})
+		clients.forEach(autoPlay)
 		await Promise.all(clients.map((c) => c.until((x) => x.state.gameOver)))
 
 		const { players, round, totalRounds } = clients[0].state
