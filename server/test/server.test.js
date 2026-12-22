@@ -18,6 +18,8 @@ test.before(async () => {
 })
 test.after(() => server.kill())
 
+const WAIT_MS = 15000
+
 // A client that remembers the latest state and lets tests wait for a condition
 async function connect() {
 	const ws = new WebSocket(url)
@@ -32,11 +34,11 @@ async function connect() {
 		waiting.forEach((check) => check())
 	})
 	client.send = (message) => ws.send(JSON.stringify(message))
-	client.until = (condition) =>
+	client.until = (condition, ms = WAIT_MS) =>
 		new Promise((resolve, reject) => {
 			const timer = setTimeout(
 				() => reject(new Error(`Timed out: ${condition}`)),
-				15000
+				ms
 			)
 			const check = () => {
 				if (!condition(client)) return
@@ -170,7 +172,8 @@ test('one person can play a whole game against computers', async () => {
 	host.send({ action: 'fillWithBots' })
 	await host.until((c) => c.state.players.every((p) => p.isBot || p.clientId))
 	autoPlay(host)
-	await host.until((c) => c.state.gameOver)
+	// The computers take their time, so people can follow the game
+	await host.until((c) => c.state.gameOver, 40000)
 	const { players } = host.state
 	assert.equal(players.reduce((sum, p) => sum + p.points, 0), 1)
 	host.send({ action: 'fillWithBots' })

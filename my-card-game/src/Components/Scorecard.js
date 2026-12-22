@@ -68,7 +68,7 @@ const Scorecard = ({ view }) => {
 
 			<table>
 				<caption>
-					Points each round, with tricks won of the target
+					Points each round, and tricks won out of the bid
 				</caption>
 				<thead>
 					<tr>

@@ -90,6 +90,9 @@ function sortHand(hand) {
 
 const masterSuitOf = (round) => MASTER_SUITS[(round - 1) % MASTER_SUITS.length]
 
+// The first bid moves one seat along every round
+const firstBidderOf = (room) => (room.round - 1) % room.players.length
+
 // lobby -> bidding -> playing -> roundOver -> bidding ... -> gameOver
 function phaseOf(room) {
 	if (room.gameOver) return 'gameOver'
@@ -215,7 +218,7 @@ function finishRound(room) {
 	}
 	room.numCards--
 	room.round++
-	room.currentPlayerIndex = (room.round - 1) % room.players.length
+	room.currentPlayerIndex = firstBidderOf(room)
 	room.players.forEach((player) => {
 		player.target = null
 		player.points = 0
@@ -264,6 +267,7 @@ function viewFor(room, playerIndex) {
 		firstCard: room.firstCard,
 		masterSuit: room.masterSuit,
 		gameOver: room.gameOver,
+		firstBidder: firstBidderOf(room),
 		forbiddenTarget: forbiddenTarget(room),
 		trickWinner: trickComplete(room)
 			? trickWinner(room.board, room.masterSuit)

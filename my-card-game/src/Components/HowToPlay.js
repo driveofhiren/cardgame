@@ -52,8 +52,8 @@ const STEPS = [
 		),
 	},
 	{
-		title: 'Say your target',
-		text: "Look at your cards and say how many tricks you'll win. Aces, kings and master suit cards are your best bets. The last player can't pick the number that makes the targets add up to the number of tricks, so someone always misses.",
+		title: 'Make your bid',
+		text: "Say how many tricks you'll win. Players bid one after another and everyone sees each bid, so bidding later tells you more. The first bid moves one seat each round. The last player can't make all bids add up to the number of tricks, so someone always misses.",
 		demo: () => (
 			<Row>
 				{[0, 1, 2, 3].map((n) => (
@@ -83,13 +83,13 @@ const STEPS = [
 		demo: Quiz,
 	},
 	{
-		title: 'Hit your target exactly',
-		text: 'You get 10 points plus your target, but only if you win exactly that many tricks. One too many counts as a miss too. The highest total after the last round wins.',
+		title: 'Hit your bid exactly',
+		text: 'You get 10 points plus your bid, but only if you win exactly that many tricks. One too many counts as a miss too. The highest total after the last round wins.',
 		demo: () => (
 			<ul className="demo-scores">
-				<li>Target 2, won 2 <b className="made">+12</b></li>
-				<li>Target 0, won 0 <b className="made">+10</b></li>
-				<li>Target 2, won 3 <b className="missed">0</b></li>
+				<li>Bid 2, won 2 <b className="made">+12</b></li>
+				<li>Bid 0, won 0 <b className="made">+10</b></li>
+				<li>Bid 2, won 3 <b className="missed">0</b></li>
 			</ul>
 		),
 	},

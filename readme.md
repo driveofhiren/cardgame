@@ -57,14 +57,14 @@ On Vercel, set the project's Root Directory to `my-card-game`. The site connects
 
 **Rounds**: round 1 starts with as many cards each as there are rounds. Every round after that has one card fewer, down to 1.
 
-**Targets**: players take turns setting a target. The last one can't pick the number that makes all targets add up to the number of tricks, so somebody always misses.
+**Bids**: players bid one after another, and everyone sees each bid as it is made. The first bid moves one seat along every round. The last bidder can't pick the number that makes all bids add up to the number of tricks, so somebody always misses.
 
 **Playing**:
 
--   After the targets, the player after the first bidder leads the first trick. After that, the winner of a trick leads the next one.
+-   After the bids, the player after the first bidder leads the first trick. After that, the winner of a trick leads the next one.
 -   Everyone plays one card and has to follow the suit that was led if they can.
 -   The master suit goes spades, diamonds, clubs, hearts and round again, one per round. The highest master card wins the trick. Without one, the highest card of the suit that was led wins.
 
-**Scoring**: hit your target exactly and you get 10 points plus your target. Miss it either way and you get nothing. The highest total after the last round wins, and ties are possible.
+**Scoring**: hit your bid exactly and you get 10 points plus your bid. Miss it either way and you get nothing. The highest total after the last round wins, and ties are possible.
 
 **Computer players**: any player can fill empty seats with computers, before or during a game. If someone leaves, a computer can cover for them until they return. A friend who joins later takes over a computer's seat.

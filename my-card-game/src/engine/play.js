@@ -9,6 +9,8 @@ import * as bot from './bot.js'
 const TRICK_PAUSE_MS = 1700
 // Computer players wait a moment so people can follow the game
 const BOT_DELAY_MS = 900
+// ...and longer before the first card, so everyone can read all the bids
+const BIDS_PAUSE_MS = 2500
 
 const ACTIONS = new Map([
 	['dealCards', (room) => game.dealCards(room)],
@@ -47,6 +49,12 @@ export function createRunner(room, onChange, isWatched = () => true) {
 		return player.isBot && player.hand.length > 0 && isWatched()
 	}
 
+	const botDelay = () => {
+		const bidsAreIn = room.players.every((p) => p.target !== null)
+		const firstCard = room.board.length === 0 && !room.lastTrick
+		return bidsAreIn && firstCard ? BIDS_PAUSE_MS : BOT_DELAY_MS
+	}
+
 	const playBotTurn = () => {
 		// The person may have come back, or everyone left, while the bot waited
 		if (!botToMove() || game.trickComplete(room)) return
@@ -71,7 +79,7 @@ export function createRunner(room, onChange, isWatched = () => true) {
 			botTimer ??= setTimeout(() => {
 				botTimer = null
 				playBotTurn()
-			}, BOT_DELAY_MS)
+			}, botDelay())
 		}
 	}
 

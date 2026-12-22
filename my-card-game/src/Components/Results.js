@@ -79,7 +79,7 @@ export const FinalResult = ({ view, onAgain, onLeave }) => {
 							<strong>{player.name}</strong>
 							<b>{player.fp}</b>
 							<span>
-								{exact(index)} of {history.length} targets hit
+								{exact(index)} of {history.length} bids hit
 							</span>
 						</li>
 					))}

@@ -10,7 +10,15 @@ import { PlayingCard, Suit, SUIT_NAMES, cardName } from './cards'
 import { Avatar, Dialog } from './ui'
 import { FinalResult, RoundResult } from './Results'
 import Scorecard from './Scorecard'
-import { awayPlayers, playable, progress, statusText } from '../guide'
+import {
+	awayPlayers,
+	bidOrder,
+	bidSummary,
+	playable,
+	progress,
+	showsBids,
+	statusText,
+} from '../guide'
 import { play } from '../sound'
 
 const REACTIONS = ['👏', '😂', '😮', '😭', '🔥', '🤞']
@@ -29,6 +37,7 @@ const Seat = ({ view, index, reaction }) => {
 	const active = view.trickWinner === null && view.currentPlayerIndex === index
 	const { state } = progress(view, index)
 	const away = !player.clientId && !player.isBot
+	const bidding = showsBids(view)
 	return (
 		<li
 			className={`seat ${active ? 'active' : ''} ${away ? 'away' : ''}`}
@@ -37,13 +46,18 @@ const Seat = ({ view, index, reaction }) => {
 		>
 			<Avatar player={player} index={index} />
 			<span className="seat-name">{player.name}</span>
-			<span className={`tally ${state}`}>
+			<span
+				className={`tally ${bidding ? 'bid-made' : state}`}
+				key={bidding ? player.target : 'tricks'}
+			>
 				{away
 					? 'Away'
 					: player.target === null
 					? active
-						? 'Thinking…'
-						: 'No target'
+						? 'Bidding…'
+						: 'No bid yet'
+					: bidding
+					? `Bid ${player.target}`
 					: `${player.points} of ${player.target}`}
 			</span>
 			{reaction && (
@@ -55,11 +69,11 @@ const Seat = ({ view, index, reaction }) => {
 	)
 }
 
-const Board = ({ view, reactions }) => {
+const Board = ({ view, reactions, className }) => {
 	const { board, trickWinner, masterSuit, players, playerIndex } = view
 	const winner = trickWinner === null ? null : place(view, trickWinner)
 	return (
-		<div className="table">
+		<div className={`table ${className}`}>
 			<div className={`centre ${SUIT_NAMES[masterSuit]}`}>
 				<Suit suit={masterSuit} />
 				{board.length === 0 && <span>beats every suit</span>}
@@ -102,11 +116,50 @@ const Board = ({ view, reactions }) => {
 	)
 }
 
+// Who bids when, and what everyone has bid so far
+const BidTrack = ({ view }) => {
+	const { players, playerIndex, currentPlayerIndex, phase } = view
+	const order = bidOrder(view)
+	return (
+		<section className="bid-track" aria-label="Bids this round">
+			<p>
+				<b>Bids in order</b> <span>{bidSummary(view)}</span>
+			</p>
+			<ol>
+				{order.map((seat, i) => {
+					const { name, target } = players[seat]
+					const now = phase === 'bidding' && seat === currentPlayerIndex
+					return (
+						<li
+							key={seat}
+							className={target !== null ? 'done' : now ? 'now' : ''}
+							aria-current={now || undefined}
+						>
+							<span className="bid-name">
+								{seat === playerIndex ? 'You' : name}
+							</span>
+							<b key={target}>
+								{target ?? (now ? '?' : <span aria-label="not yet">·</span>)}
+							</b>
+							<small>
+								{i === 0
+									? 'first'
+									: i === order.length - 1
+									? 'last'
+									: `${i + 1}${['nd', 'rd'][i - 1] ?? 'th'}`}
+							</small>
+						</li>
+					)
+				})}
+			</ol>
+		</section>
+	)
+}
+
 const BidPanel = ({ view, hint, onHint, onBid }) => {
-	const { players, numCards, forbiddenTarget } = view
+	const { numCards, forbiddenTarget } = view
 	const [picked, setPicked] = useState(null)
 	const choice = picked ?? hint?.target ?? null
-	const total = players.reduce((sum, p) => sum + (p.target ?? 0), 0)
 	return (
 		<form
 			className="bid-panel"
@@ -116,10 +169,11 @@ const BidPanel = ({ view, hint, onHint, onBid }) => {
 			}}
 		>
 			<p>
-				How many of the {numCards} trick{numCards > 1 ? 's' : ''} will you
-				win? <span>Targets so far add up to {total}.</span>
+				{numCards === 1
+					? 'There is only 1 trick. Will you win it?'
+					: `How many of the ${numCards} tricks will you win?`}
 			</p>
-			<div className="bids" role="radiogroup" aria-label="Your target">
+			<div className="bids" role="radiogroup" aria-label="Your bid">
 				{Array.from({ length: numCards + 1 }, (_, n) => (
 					<button
 						key={n}
@@ -136,8 +190,8 @@ const BidPanel = ({ view, hint, onHint, onBid }) => {
 			</div>
 			{forbiddenTarget !== null && (
 				<p className="blocked">
-					You bid last, so you can't choose {forbiddenTarget}: targets may
-					not add up to {numCards}.
+					You bid last, so you can't bid {forbiddenTarget}: all bids together
+					may not add up to {numCards}.
 				</p>
 			)}
 			<div className="actions">
@@ -145,7 +199,7 @@ const BidPanel = ({ view, hint, onHint, onBid }) => {
 					<FaRegLightbulb /> Suggest
 				</button>
 				<button className="primary" disabled={choice === null}>
-					{choice === null ? 'Pick a number' : `Set target: ${choice}`}
+					{choice === null ? 'Pick a number' : `Bid ${choice}`}
 				</button>
 			</div>
 		</form>
@@ -214,6 +268,8 @@ const LastTrick = ({ view, onClose }) => (
 	</Dialog>
 )
 
+const bidsMade = (view) => view.players.filter((p) => p.target !== null).length
+
 // Plays a sound for whatever changed since the last view
 function useSounds(view) {
 	const last = useRef(null)
@@ -233,7 +289,10 @@ function useSounds(view) {
 			play('trick')
 		} else if (waitsForMe(view) && !waitsForMe(before)) {
 			play('turn')
-		} else if (view.board.length > before.board.length) {
+		} else if (
+			view.board.length > before.board.length ||
+			bidsMade(view) > bidsMade(before)
+		) {
 			play('card')
 		}
 	}, [view])
@@ -252,7 +311,6 @@ const Table = ({ game, onMenu, onLeave }) => {
 	const me = players[playerIndex]
 	const mine = progress(view, playerIndex)
 	const away = awayPlayers(view)
-	const wanted = players.reduce((sum, p) => sum + (p.target ?? 0), 0)
 
 	useEffect(() => {
 		document.title = myTurn ? 'Your turn! Judgement' : 'Judgement'
@@ -313,13 +371,20 @@ const Table = ({ game, onMenu, onLeave }) => {
 
 				{live && (
 					<>
-						<Board view={view} reactions={reactions} />
-						<section className="dock">
+						<Board
+							view={view}
+							reactions={reactions}
+							className={
+								// Makes room, because I need to see my cards to bid
+								myBid ? `compact ${view.numCards > 8 ? 'long' : ''}` : ''
+							}
+						/>
+						<section className={`dock ${myBid ? 'my-bid' : ''}`}>
 							<div className={myBid ? undefined : 'status'}>
 								<p
 									className={
 										myBid
-											? 'sr-only' // The panel below asks for the target
+											? 'sr-only' // The panel below asks for the bid
 											: `turn-status ${myTurn ? 'mine' : ''}`
 									}
 									role="status"
@@ -380,6 +445,7 @@ const Table = ({ game, onMenu, onLeave }) => {
 									{notice.text}
 								</p>
 							)}
+							{showsBids(view) && <BidTrack view={view} />}
 							{myBid && (
 								<BidPanel
 									key={round}
@@ -389,18 +455,13 @@ const Table = ({ game, onMenu, onLeave }) => {
 									onBid={(target) => send('setTarget', { target })}
 								/>
 							)}
-							{me.target !== null && (
+							{me.target !== null && !showsBids(view) && (
 								<p className={`goal ${mine.state}`}>
 									<span>
 										You won <b>{me.points}</b> of <b>{me.target}</b>
 									</span>
 									<strong>{mine.text}</strong>
-									{phase === 'playing' && (
-										<span className="wanted">
-											All targets: {wanted} for {view.numCards} trick
-											{view.numCards > 1 && 's'}
-										</span>
-									)}
+									<span className="wanted">{bidSummary(view)}</span>
 								</p>
 							)}
 							<Hand

@@ -463,7 +463,7 @@ input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 
 .table {
 	--card-w: 54px;
-	flex: 1 1 340px;
+	flex: 1 0 264px;
 	min-height: 264px;
 	border: 10px solid var(--frame);
 	border-radius: 26px;
@@ -471,6 +471,15 @@ input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 	overflow: clip;
 }
 .table::before { inset: 62px 58px; }
+/* While I bid, the list of bids below says what the seats would */
+.table.compact { flex-basis: 216px; min-height: 216px; }
+.compact .tally { display: none; }
+@media (max-height: 700px) and (orientation: portrait) {
+	.table.compact { display: none; }
+}
+@media (max-height: 880px) and (max-width: 619px) {
+	.table.compact.long { display: none; }
+}
 .centre {
 	position: absolute;
 	inset: 0;
@@ -629,6 +638,59 @@ input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 .goal.missed strong { color: var(--bad); }
 .wanted { color: var(--muted); font-size: 0.95rem; }
 
+.bid-track {
+	padding: 0.5rem 0.7rem 0.6rem;
+	border-radius: 16px;
+	background: var(--surface);
+	color: var(--ink);
+}
+.bid-track p {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 0.8rem;
+	margin-bottom: 0.35rem;
+	font-size: 0.95rem;
+}
+.bid-track p b { font-weight: 800; }
+.bid-track p span { color: var(--muted); }
+.bid-track ol {
+	display: grid;
+	grid-auto-columns: minmax(0, 1fr);
+	grid-auto-flow: column;
+	gap: 5px;
+}
+.bid-track li {
+	display: grid;
+	justify-items: center;
+	padding: 0.25rem 0.1rem;
+	border: 2px dashed var(--rule);
+	border-radius: 10px;
+	line-height: 1.15;
+}
+.bid-track li.done { border-style: solid; background: var(--rule); }
+.bid-track li.now {
+	border: 2px solid var(--accent);
+	background: var(--accent);
+	color: var(--on-accent);
+}
+.bid-track li b {
+	font: 400 1.6rem/1.15 'Yatra One', Mukta, serif;
+}
+.bid-track li.done b, .seat .bid-made { animation: pop 0.45s; }
+.bid-name {
+	max-width: 100%;
+	overflow: hidden;
+	font-size: 0.88rem;
+	font-weight: 800;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bid-track small { font-size: 0.8rem; }
+@keyframes pop {
+	40% { transform: scale(1.35); }
+}
+
 .bid-panel {
 	display: grid;
 	gap: 0.6rem;
@@ -639,7 +701,6 @@ input:focus-visible { outline-offset: 0; border-color: var(--accent); }
 	animation: rise 0.25s ease-out;
 }
 .bid-panel p { font-weight: 800; line-height: 1.3; }
-.bid-panel p span { font-weight: 400; color: var(--muted); }
 .bid-panel .blocked { font-weight: 400; font-size: 0.95rem; }
 .bids { display: flex; flex-wrap: wrap; gap: 5px; }
 .bid {
@@ -1033,11 +1094,21 @@ aside h2 { margin-bottom: 0.8rem; }
 
 	.game { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; }
 	.play { padding: 0.8rem 1.2rem 1.2rem; }
+	/* Stays on screen when a long scorecard scrolls */
+	.live .play { position: sticky; top: 0; align-self: start; }
 	aside, .live aside { display: block; padding: 1.4rem 1.2rem; }
 	.score-button { display: none; }
 	.topbar h1 { font-size: 1.25rem; }
 	.hand { --card-w: 82px; }
 	.dock { width: min(100%, 60rem); margin: 0 auto; }
+}
+
+/* Bids and bid buttons side by side, so my cards stay on screen */
+@media (min-width: 900px), (max-height: 480px) and (orientation: landscape) {
+	.my-bid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.my-bid > * { grid-column: 1 / -1; }
+	.my-bid > .bid-track { grid-column: 1; align-self: start; }
+	.my-bid > .bid-panel { grid-column: 2; }
 }
 
 /* A phone on its side: the table on the left, my cards on the right */
@@ -1053,6 +1124,10 @@ aside h2 { margin-bottom: 0.8rem; }
 	.live .play > * { grid-column: 1 / -1; }
 	.live .play > .table { grid-column: 1; height: calc(100dvh - 72px); min-height: 250px; }
 	.live .play > .dock { grid-column: 2; align-content: start; }
+	.live .play > .table.compact { display: none; }
+	.live .play > .my-bid { grid-column: 1 / -1; }
+	.my-bid > .bid-panel { grid-row: span 2; align-self: start; }
+	.my-bid > .hand { grid-column: 1; }
 	.hand { --card-w: 58px; }
 }
 

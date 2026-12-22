@@ -41,6 +41,7 @@ const state = (changes) => ({
 	round: 1,
 	totalRounds: 2,
 	numCards: 2,
+	firstBidder: 0,
 	masterSuit: '♦',
 	board: [],
 	firstCard: null,
@@ -116,14 +117,47 @@ test('bidding: the blocked target is explained and cannot be chosen', () => {
 	const players = [player('Me', [card('♥', '2')], null), player('Friend', [])]
 	receive(state({ phase: 'bidding', forbiddenTarget: 1, players }))
 	expect(screen.getByRole('radio', { name: '1' })).toBeDisabled()
-	expect(screen.getByText(/You bid last/)).toHaveTextContent("can't choose 1")
+	expect(screen.getByText(/You bid last/)).toHaveTextContent("can't bid 1")
 	expect(screen.getByRole('button', { name: 'Pick a number' })).toBeDisabled()
 
 	receive({ action: 'hint', target: 2 })
-	expect(screen.getByRole('button', { name: 'Set target: 2' })).toBeEnabled()
+	expect(screen.getByRole('button', { name: 'Bid 2' })).toBeEnabled()
 	fireEvent.click(screen.getByRole('radio', { name: '0' }))
-	click('Set target: 0')
+	click('Bid 0')
 	expect(server.send).toHaveBeenCalledWith({ action: 'setTarget', target: 0 })
+})
+
+test('shows who bids when and what each player has bid', () => {
+	render(<App />)
+	const cards = [card('♥', '2'), card('♠', 'K')]
+	const show = (asha, ravi, changes) => {
+		const players = [
+			player('Me', cards, null),
+			player('Asha', cards, asha),
+			player('Ravi', cards, ravi),
+		]
+		receive(state({ phase: 'bidding', firstBidder: 1, players, ...changes }))
+		const track = screen.getByRole('region', { name: 'Bids this round' })
+		return [
+			track,
+			within(track)
+				.getAllByRole('listitem')
+				.map((li) => li.textContent),
+		]
+	}
+	let [track, order] = show(null, null, { currentPlayerIndex: 1 })
+	expect(order).toEqual(['Asha?first', 'Ravi·2nd', 'You·last'])
+	expect(track).toHaveTextContent('Nobody has bid yet, 2 tricks to win')
+	expect(screen.getByText('Asha is bidding')).toBeInTheDocument()
+
+	;[track, order] = show(1, null, { currentPlayerIndex: 2 })
+	expect(order).toEqual(['Asha1first', 'Ravi?2nd', 'You·last'])
+	expect(track).toHaveTextContent('1 of 2 tricks bid, 1 left')
+
+	;[track, order] = show(1, 2, { forbiddenTarget: null })
+	expect(order).toEqual(['Asha1first', 'Ravi22nd', 'You?last'])
+	expect(track).toHaveTextContent('3 bid for 2 tricks, none left')
+	expect(screen.getByText('Bid 2')).toBeInTheDocument()
 })
 
 test('only lets you play cards that follow suit, on your turn', () => {
@@ -148,21 +182,26 @@ test('only lets you play cards that follow suit, on your turn', () => {
 
 	receive(state({ currentPlayerIndex: 1 }))
 	expect(two).toBeDisabled()
-	expect(screen.getByRole('status')).toHaveTextContent('Friend is playing')
+	const status = screen.getByRole('status')
+	expect(status).toHaveTextContent('All bids are in, Friend starts')
+	receive(state({ currentPlayerIndex: 1, lastTrick: { board: [], winner: 1 } }))
+	expect(status).toHaveTextContent('Friend is playing')
 })
 
 test('says how you are doing against your target', () => {
 	render(<App />)
 	const goal = (target, points, cards) => {
 		const me = { ...player('Me', cards, target), points }
-		receive(state({ players: [me, player('Friend', [])] }))
+		// Not the first trick any more, when the bids are shown instead
+		const lastTrick = { board: [], winner: 1 }
+		receive(state({ lastTrick, players: [me, player('Friend', [])] }))
 		return screen.getByText(/You won/).closest('p')
 	}
 	const cards = [card('♥', '2'), card('♠', 'K')]
 	expect(goal(1, 0, cards)).toHaveTextContent('Win 1 more')
-	expect(goal(1, 1, cards)).toHaveTextContent('On target, win no more')
+	expect(goal(1, 1, cards)).toHaveTextContent('Bid reached, win no more')
 	expect(goal(0, 1, cards)).toHaveTextContent('1 too many')
-	expect(goal(3, 0, cards)).toHaveTextContent('Target out of reach')
+	expect(goal(3, 0, cards)).toHaveTextContent('Your bid is out of reach')
 })
 
 test('a computer can cover for someone who left', () => {
@@ -207,7 +246,7 @@ test('a solo game runs without the server and is kept for later', () => {
 	const hand = () => screen.getByRole('group', { name: 'Your cards' })
 	expect(within(hand()).getAllByRole('button')).toHaveLength(6)
 	click('Suggest')
-	click(/^Set target: \d$/)
+	click(/^Bid \d$/)
 	act(() => jest.advanceTimersByTime(60000))
 	expect(screen.getByRole('status')).toHaveTextContent('Your turn')
 	expect(server.send).not.toHaveBeenCalled()

@@ -119,6 +119,7 @@ test('viewFor describes the phase, the rounds and the blocked target', () => {
 	game.dealCards(room, deck('♥2 ♠3 ♥A ♣5'))
 	assert.equal(view().phase, 'bidding')
 	assert.equal(view().forbiddenTarget, null)
+	assert.equal(view().firstBidder, 0)
 	game.setTarget(room, 0, 0)
 	assert.equal(view().forbiddenTarget, 2)
 	game.setTarget(room, 1, 1)
@@ -132,4 +133,5 @@ test('viewFor describes the phase, the rounds and the blocked target', () => {
 	game.playCard(room, 0, card('♠3'))
 	game.finishTrick(room)
 	assert.equal(view().phase, 'roundOver')
+	assert.equal(view().firstBidder, 1)
 })
