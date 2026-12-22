@@ -1,350 +1,212 @@
-const WebSocket = require('ws')
-const PORT = 8080
-const wss = new WebSocket.Server({ port: PORT })
+import crypto from 'node:crypto'
+import { WebSocketServer, WebSocket } from 'ws'
+import * as game from './game.js'
+import { applyAction, createRunner, hintFor } from './play.js'
 
-let rooms = {} // Store rooms and their game states
-let nextClientId = 0 // Counter for unique client IDs
-let clients = {} // Store connected clients
+const PORT = process.env.PORT || 8080
+// How long an empty room is kept, so players can refresh or reconnect
+const EMPTY_ROOM_MS = 10 * 60 * 1000
+const HEARTBEAT_MS = 30 * 1000
+const REACTION_GAP_MS = 800
+const REACTIONS = ['👏', '😂', '😮', '😭', '🔥', '🤞']
+// Close code telling a client that its seat was opened somewhere else
+const SEAT_TAKEN_OVER = 4001
 
-wss.on('connection', function connection(ws) {
-	let clientId = nextClientId++
-	ws.clientId = clientId
-	let currentRoomId = null // Each client will be part of a specific room
+const tables = new Map() // roomId -> { room, runner, emptyTimer }
+const clients = new Map() // clientId -> { ws, roomId, playerIndex, reactedAt }
+let nextClientId = 1 // The UI treats a falsy clientId as "disconnected"
 
-	// Save client information
-	clients[clientId] = { ws, roomId: null, playerIndex: null }
+const wss = new WebSocketServer({ port: PORT, maxPayload: 16 * 1024 })
 
-	ws.on('message', function incoming(message) {
-		const data = JSON.parse(message)
-		console.log(data)
+wss.on('connection', (ws) => {
+	const clientId = nextClientId++
+	const client = { ws, roomId: null, playerIndex: null, reactedAt: 0 }
+	clients.set(clientId, client)
 
-		if (data.action === 'createRoom') {
-			// Room creation flow
-			currentRoomId = generateRoomId()
-			setupGame(data.config, ws, currentRoomId) // Create the new room
+	ws.isAlive = true
+	ws.on('pong', () => {
+		ws.isAlive = true
+	})
+	ws.on('error', (err) => console.error(`Client ${clientId}:`, err.message))
 
-			// Assign the clientId to the first player (index 0) in the new room
-			clients[clientId].roomId = currentRoomId
-			clients[clientId].playerIndex = 0 // Creator is always playerIndex 0
-
-			// Set the first player (creator) as the active client for this room
-			const room = rooms[currentRoomId]
-			room.players[0].clientId = clientId
-		}
-
-		// Handle 'joinRoom' action separately
-		else if (data.action === 'joinRoom') {
-			console.log(data.action)
-			currentRoomId = data.roomId
-
-			// Check if the room exists
-			if (!rooms[currentRoomId]) {
-				ws.send(
-					JSON.stringify({
-						action: 'error',
-						message: 'Room does not exist!',
-					})
-				)
-				return
-			}
-
-			const room = rooms[currentRoomId]
-
-			// Find an existing player slot that does not have a WebSocket connection yet
-			let playerIndex = null
-			for (let i = 0; i < room.players.length; i++) {
-				if (room.players[i].clientId === null) {
-					playerIndex = i // Assign the player to this slot
-					break
-				}
-			}
-
-			// If no available player slot is found, the room is full
-			if (playerIndex === null) {
-				ws.send(
-					JSON.stringify({
-						action: 'error',
-						message: 'Room is full!',
-					})
-				)
-				return
-			}
-
-			// Assign the client ID to the existing player slot
-			room.players[playerIndex].clientId = clientId
-
-			// Update client connection data
-			clients[clientId].roomId = currentRoomId
-			clients[clientId].playerIndex = playerIndex
-
-			// Send the current game state to the newly joined player
-			const playerGameState = {
-				...room,
-				playerIndex, // Send the player's index so they know which one they are
-			}
-			console.log(playerGameState)
-			ws.send(JSON.stringify(playerGameState))
-
-			// Broadcast to other players that a new player has joined
-			broadcastGameState(currentRoomId, {
-				action: 'playerJoined',
-				playerName: room.players[playerIndex].name, // Use the existing player name
-			})
-		}
-
-		// Handle any game actions after room join
-		else if (currentRoomId) {
-			updateGameState(currentRoomId, data)
+	ws.on('message', (message) => {
+		// One bad message must never take down everyone else's game
+		try {
+			handleMessage(clientId, JSON.parse(message))
+		} catch (err) {
+			console.error(`Client ${clientId} sent a bad message:`, err.message)
 		}
 	})
 
-	// Handle player disconnection
-	ws.on('close', function () {
-		console.log(`Client disconnected: ${clientId}`)
-		if (clients[clientId]) {
-			const roomId = clients[clientId].roomId
-			const room = rooms[roomId]
-
-			if (room) {
-				// Remove the player's clientId
-				const playerIndex = clients[clientId].playerIndex
-				if (playerIndex !== null) {
-					room.players[playerIndex].clientId = null
-				}
-
-				// Delete the room if no players are left with WebSocket connections
-				const activePlayers = room.players.filter(
-					(player) => player.clientId !== null
-				)
-				if (activePlayers.length === 0) {
-					delete rooms[roomId]
-				}
-			}
-
-			// Remove the client connection
-			delete clients[clientId]
-		}
+	ws.on('close', () => {
+		leaveSeat(clientId)
+		clients.delete(clientId)
 	})
 })
 
-function setupGame(config, ws, roomId) {
-	const { numPlayers, numRounds, numCards, playerNames } = config
-	console.log(playerNames)
-	console.log(roomId)
+function handleMessage(clientId, data) {
+	const client = clients.get(clientId)
+	if (!client) return
 
-	// Create the room game state
-	rooms[roomId] = {
-		players: playerNames.map((name) => ({
-			name,
-			hand: [],
-			points: 0,
-			fp: 0,
-			target: null,
-			rank: null,
-			clientId: null, // Store only clientId instead of the WebSocket
-		})),
-		masterCardplayer: numPlayers - 1,
-		board: [],
-		round: 1,
-		firstCard: null,
-		currentPlayerIndex: 0,
-		masterSuit: null,
-		totalRounds: numRounds,
-		numCards: numCards,
-		totalPlayers: numPlayers,
-		roomId: roomId,
+	if (data.action === 'createRoom') {
+		const { room, error } = game.createRoom(data.config, generateRoomId())
+		if (error) return sendError(client.ws, error)
+		const isWatched = () => room.players.some((p) => p.clientId !== null)
+		const runner = createRunner(room, () => broadcast(room), isWatched)
+		tables.set(room.roomId, { room, runner, emptyTimer: null })
+		return takeSeat(clientId, room, 0)
 	}
 
-	const playerGameState = { ...rooms[roomId], playerIndex: 0 }
-	console.log(playerGameState)
-	ws.send(JSON.stringify(playerGameState))
+	if (data.action === 'joinRoom') {
+		const roomId = String(data.roomId).trim().toLowerCase()
+		const room = tables.get(roomId)?.room
+		if (!room) return sendError(client.ws, 'Room does not exist!')
+		if (client.roomId === room.roomId) return
+		// Prefer seats nobody has used, then those of people who dropped out,
+		// then replace a computer player
+		const order = (p) => (p.isBot ? 2 : 0) + (p.seatToken ? 1 : 0)
+		const [free] = room.players
+			.filter((p) => p.clientId === null)
+			.sort((a, b) => order(a) - order(b))
+		const seat = room.players.indexOf(free)
+		if (seat === -1) return sendError(client.ws, 'Room is full!')
+		game.renamePlayer(room, seat, data.playerName)
+		return takeSeat(clientId, room, seat)
+	}
 
-	const action = { action: 'setTargets' }
-	broadcastGameState(roomId, action)
-}
+	if (data.action === 'rejoinRoom') {
+		const room = tables.get(data.roomId)?.room
+		const seat = data.seatToken
+			? room?.players.findIndex((p) => p.seatToken === data.seatToken)
+			: undefined
+		if (seat === undefined || seat === -1) {
+			return send(client.ws, {
+				action: 'seatLost',
+				message: 'That game is no longer available.',
+			})
+		}
+		return takeSeat(clientId, room, seat, data.seatToken)
+	}
 
-function updateGameState(roomId, data) {
-	const gameState = rooms[roomId]
+	const table = tables.get(client.roomId)
+	if (!table) return
+	const { room, runner } = table
+	const { playerIndex } = client
 
-	if (data.action === 'dealCards') {
-		dealCards(roomId)
+	if (data.action === 'leaveRoom') return leaveSeat(clientId)
+
+	if (data.action === 'hint') {
+		const hint = hintFor(room, playerIndex)
+		if (hint) send(client.ws, { action: 'hint', ...hint })
+		return
 	}
-	if (data.action === 'setTarget') {
-		setPlayerTarget(roomId, data.playerIndex, data.target)
-	}
-	if (data.action === 'playCard') {
-		playCard(roomId, data.currentPlayerIndex, data.cardIndex, data.card)
-	}
-	if (data.action === 'decideMasterSuit') {
-		decideMasterSuit(roomId, data.masterSuit)
-	}
-	if (data.action === 'calculatePointsAndResetBoard') {
-		calculatePointsAndResetBoard(
-			roomId,
-			data.currentPlayerIndex,
-			data.players,
-			data.masterCardplayer,
-			data.round,
-			data.numCards
+
+	if (data.action === 'react') {
+		const now = Date.now()
+		if (!REACTIONS.includes(data.emoji)) return
+		if (now - client.reactedAt < REACTION_GAP_MS) return
+		client.reactedAt = now
+		const { emoji } = data
+		return eachPlayer(room, (ws) =>
+			send(ws, { action: 'reaction', playerIndex, emoji })
 		)
 	}
-	if (data.action === 'updatePlayerName') {
-		const gameState = rooms[roomId]
-		const playerIndex = data.playerIndex
-		const newName = data.newName
 
-		if (gameState.players[playerIndex]) {
-			gameState.players[playerIndex].name = newName
-		}
-
-		broadcastGameState(roomId)
-	}
+	// Older websites still send scoring messages, which are unknown here
+	const error = applyAction(room, playerIndex, data)
+	if (error) sendError(client.ws, error)
+	else if (error === null) runner.update()
 }
 
-function setPlayerTarget(roomId, playerIndex, target) {
-	const gameState = rooms[roomId]
+function takeSeat(clientId, room, playerIndex, seatToken) {
+	const client = clients.get(clientId)
+	const table = tables.get(room.roomId)
+	const seat = room.players[playerIndex]
+	leaveSeat(clientId)
 
-	if (gameState.players[playerIndex]) {
-		gameState.players[playerIndex].target = target
+	// The same person reconnected before their old connection timed out
+	const previous = clients.get(seat.clientId)
+	if (previous) {
+		previous.roomId = null
+		previous.ws.close(SEAT_TAKEN_OVER)
 	}
 
-	const allTargetsSet = gameState.players.every(
-		(player) => player.target !== null
-	)
-	gameState.currentPlayerIndex =
-		(gameState.currentPlayerIndex + 1) % gameState.players.length
+	seat.clientId = clientId
+	seat.isBot = false
+	seat.seatToken = seatToken || crypto.randomUUID()
+	client.roomId = room.roomId
+	client.playerIndex = playerIndex
+	clearTimeout(table.emptyTimer)
 
-	if (allTargetsSet) {
-		gameState.currentPlayerIndex =
-			(gameState.currentPlayerIndex + 1) % gameState.players.length
-		broadcastGameState(roomId, { action: 'gameSetupComplete' })
+	send(client.ws, {
+		action: 'seated',
+		roomId: room.roomId,
+		seatToken: seat.seatToken,
+	})
+	table.runner.update()
+}
+
+function leaveSeat(clientId) {
+	const client = clients.get(clientId)
+	const table = tables.get(client?.roomId)
+	if (!table) return
+	const { room } = table
+	room.players[client.playerIndex].clientId = null
+	client.roomId = null
+	client.playerIndex = null
+
+	if (room.players.every((p) => p.clientId === null)) {
+		table.emptyTimer = setTimeout(() => {
+			table.runner.stop()
+			tables.delete(room.roomId)
+		}, EMPTY_ROOM_MS)
 	} else {
-		broadcastGameState(roomId, { action: 'waitingForTargets' })
+		broadcast(room)
 	}
 }
 
-function dealCards(roomId) {
-	const gameState = rooms[roomId]
-	console.log('deal cards')
-	const suits = ['♥', '♦', '♠', '♣']
-	const values = [
-		'2',
-		'3',
-		'4',
-		'5',
-		'6',
-		'7',
-		'8',
-		'9',
-		'10',
-		'J',
-		'Q',
-		'K',
-		'A',
-	]
-	const deck = suits.flatMap((suit) =>
-		values.map((value) => ({ id: `${suit}-${value}`, suit, value }))
-	)
-
-	for (let i = deck.length - 1; i > 0; i--) {
-		const j = Math.floor(Math.random() * (i + 1))
-		;[deck[i], deck[j]] = [deck[j], deck[i]]
-	}
-
-	gameState.players.forEach((player, index) => {
-		gameState.players[index].hand = deck.slice(
-			index * gameState.numCards,
-			(index + 1) * gameState.numCards
-		)
+function eachPlayer(room, callback) {
+	room.players.forEach((player, index) => {
+		const client = clients.get(player.clientId)
+		if (client) callback(client.ws, index)
 	})
-	console.log(gameState.players)
-
-	const action = { action: 'chooseMasterSuit' }
-	broadcastGameState(roomId, action)
 }
 
-function playCard(roomId, currentPlayerIndex, cardIndex, card) {
-	const gameState = rooms[roomId]
-	const currentPlayer = gameState.players[currentPlayerIndex]
-
-	if (gameState.firstCard === null) {
-		gameState.firstCard = card
-	}
-
-	gameState.players = gameState.players.map((player, index) => {
-		if (index === gameState.currentPlayerIndex) {
-			return {
-				...player,
-				hand: player.hand.filter((_, idx) => idx !== cardIndex),
-			}
-		}
-		return player
-	})
-
-	gameState.board.push({ currentPlayerIndex, cardIndex, card })
-
-	if (gameState.board.length < gameState.players.length) {
-		gameState.currentPlayerIndex =
-			(gameState.currentPlayerIndex + 1) % gameState.players.length
-	}
-
-	if (gameState.players.every((player) => player.hand.length === 0)) {
-		gameState.round++
-	}
-
-	broadcastGameState(roomId)
+function broadcast(room) {
+	eachPlayer(room, (ws, index) => send(ws, game.viewFor(room, index)))
 }
 
-function decideMasterSuit(roomId, suit) {
-	rooms[roomId].masterSuit = suit
-	broadcastGameState(roomId)
+function send(ws, message) {
+	if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
 }
 
-function calculatePointsAndResetBoard(
-	roomId,
-	currentPlayerIndex,
-	players,
-	masterCardplayer,
-	round,
-	numCards
-) {
-	const gameState = rooms[roomId]
-	gameState.players = players
-	gameState.currentPlayerIndex = currentPlayerIndex
-	gameState.masterCardplayer = masterCardplayer
-	gameState.board = []
-	gameState.firstCard = null
-	gameState.round = round
-	gameState.numCards = numCards
-
-	broadcastGameState(roomId)
-}
-
-function broadcastGameState(roomId, action) {
-	wss.clients.forEach(function each(client) {
-		const clientData = clients[client.clientId] // client.clientId now exists
-		if (
-			clientData &&
-			clientData.roomId === roomId &&
-			client.readyState === WebSocket.OPEN
-		) {
-			const message = action
-				? { ...rooms[roomId], ...action }
-				: rooms[roomId]
-			client.send(JSON.stringify(message))
-		}
-	})
+function sendError(ws, message) {
+	send(ws, { action: 'error', message })
 }
 
 function generateRoomId() {
-	const characters = 'abcdefghijklmnopqrstuvwxyz0123456789'
-	let roomId = ''
-	for (let i = 0; i < 4; i++) {
-		roomId += characters.charAt(
-			Math.floor(Math.random() * characters.length)
-		)
-	}
+	// Leaves out 0, o, 1, i and l, which are easy to mix up when read aloud
+	const characters = 'abcdefghjkmnpqrstuvwxyz23456789'
+	let roomId
+	do {
+		roomId = Array.from(
+			{ length: 4 },
+			() => characters[crypto.randomInt(characters.length)]
+		).join('')
+	} while (tables.has(roomId))
 	return roomId
 }
 
-console.log(`Judgement is Live`)
+// Phones often vanish without closing the connection; free their seats
+const heartbeat = setInterval(() => {
+	wss.clients.forEach((ws) => {
+		if (!ws.isAlive) return ws.terminate()
+		ws.isAlive = false
+		ws.ping()
+	})
+}, HEARTBEAT_MS)
+wss.on('close', () => clearInterval(heartbeat))
+
+wss.on('listening', () => {
+	console.log(`Judgement is live on port ${wss.address().port}`)
+})
